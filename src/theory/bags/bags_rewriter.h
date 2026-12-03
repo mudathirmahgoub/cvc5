@@ -762,9 +762,12 @@ class BagsRewriter : public TheoryRewriter
    * and by maps that copy them, combined by products; all the columns of a
    * bag.setof; the group columns of an aggregate. For X and Y of two columns,
    * both with the key {0}, (table.product X Y) has the key {0, 2}. A bag with a
-   * key has no row twice.
+   * key has no row twice. Only the minimal keys are kept: {0} and not also
+   * {0, 1}.
    */
   std::vector<std::set<uint32_t>> rowKeys(const Node& B) const;
+  /** The keys of B by its kind (see rowKeys), not yet only the minimal ones. */
+  std::vector<std::set<uint32_t>> rowKeysByKind(const Node& B) const;
   /**
    * The keys that the facts give the table constant B, or the table constant a
    * filter B filters (see TableFacts): {{0, 2}, {1}} for keys {0, 2} and {1}.

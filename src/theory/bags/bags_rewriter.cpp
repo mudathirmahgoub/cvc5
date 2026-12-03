@@ -1938,6 +1938,37 @@ std::vector<std::set<uint32_t>> BagsRewriter::keysOf(const Node& B) const
 //     is ((_ tuple.select 0) t), the group column.
 std::vector<std::set<uint32_t>> BagsRewriter::rowKeys(const Node& B) const
 {
+  // A key that contains another adds nothing: every use asks whether some key
+  // lies inside a set of columns, and every rule of rowKeysByKind turns a
+  // smaller key into a smaller key. Keeping them all, products multiply and
+  // bag.setof adds to the keys of nested terms, and the rewriter can spend
+  // its time here: {{0}, {0, 1}, {0}} ---> {{0}}.
+  std::vector<std::set<uint32_t>> keys = rowKeysByKind(B);
+  std::sort(keys.begin(),
+            keys.end(),
+            [](const std::set<uint32_t>& a, const std::set<uint32_t>& b) {
+              return a.size() < b.size() || (a.size() == b.size() && a < b);
+            });
+  std::vector<std::set<uint32_t>> minimal;
+  for (const std::set<uint32_t>& K : keys)
+  {
+    bool contains = false;
+    for (const std::set<uint32_t>& M : minimal)
+    {
+      contains =
+          contains || std::includes(K.begin(), K.end(), M.begin(), M.end());
+    }
+    if (!contains)
+    {
+      minimal.push_back(K);
+    }
+  }
+  return minimal;
+}
+
+std::vector<std::set<uint32_t>> BagsRewriter::rowKeysByKind(
+    const Node& B) const
+{
   std::vector<std::set<uint32_t>> keys;
   TypeNode et = B.getType().getBagElementType();
   // only a table, a bag of tuples, has columns
@@ -2129,9 +2160,10 @@ std::vector<std::set<uint32_t>> BagsRewriter::rowKeys(const Node& B) const
       // of B that agree on it come from the same row of Y and the same row
       // of Z, and neither Y nor Z has a row twice.
       size_t wl = B[0].getType().getBagElementType().getTupleLength();
+      std::vector<std::set<uint32_t>> right = rowKeys(B[1]);
       for (const std::set<uint32_t>& K1 : rowKeys(B[0]))
       {
-        for (const std::set<uint32_t>& K2 : rowKeys(B[1]))
+        for (const std::set<uint32_t>& K2 : right)
         {
           std::set<uint32_t> out = K1;
           for (uint32_t c : K2)
@@ -3303,6 +3335,19 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
     return BagsRewriteResponse(n, Rewrite::NONE);
   }
   std::set<Node> present(conjuncts.begin(), conjuncts.end());
+  // the element conditions of each component alone, rewritten, over its row
+  // variable (see rowVariable)
+  std::vector<std::set<Node>> own(comps.size());
+  for (size_t j = 0; j < comps.size(); j++)
+  {
+    std::set<Node> conds;
+    elementConditions(
+        comps[j], rowVariable(comps[j].getType().getBagElementType()), conds);
+    for (const Node& c : conds)
+    {
+      own[j].insert(d_rewriter->rewrite(c));
+    }
+  }
   std::vector<Node> added;
   for (size_t i = 0; i < comps.size(); i++)
   {
@@ -3381,6 +3426,18 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
       }
       size_t j = compOf(first);
       if (j == i && first == g)
+      {
+        continue;
+      }
+      // nor one that the first column's component has already: moved into it
+      // (FILTER_INTO_SETOF), it would merge with its own (FILTER_FILTER) and
+      // this filter would come back
+      Node uj = rowVariable(comps[j].getType().getBagElementType());
+      Node cj = d_rewriter->rewrite(c.substitute(
+          TNode(fromCol),
+          TNode(datatypes::TupleUtils::nthElementOfTuple(uj,
+                                                          first - starts[j]))));
+      if (own[j].count(cj))
       {
         continue;
       }
@@ -11620,7 +11677,6 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
       newAt += widths[c];
       continue;
     }
-    changed = true;
     TypeNode t = comps[c].getType().getBagElementType();
     Node v = rowVariable(t);
     // the component's own conjuncts, over its own rows
@@ -11665,6 +11721,22 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
       // nothing reads it: whether it has a row that passes is all it says
       cols.push_back(0);
     }
+    if (local.empty() && cols.size() == widths[c] && isSet(comps[c]))
+    {
+      // (bag.setof (bag.map pi C)) with pi keeping every column is C, a set:
+      // the replacement would be undone (MAP_IDENTITY, SETOF_SETOF) and the
+      // rewriter would go round. For instance C of one column that nothing
+      // reads: (bag.setof (bag.map (lambda ((t (Tuple Int)))
+      //   (tuple ((_ tuple.select 0) t))) C)) is C.
+      newComps.push_back(comps[c]);
+      for (size_t k = 0; k < widths[c]; k++)
+      {
+        moved[starts[c] + k] = newAt + k;
+      }
+      newAt += widths[c];
+      continue;
+    }
+    changed = true;
     std::vector<Node> sel;
     std::vector<TypeNode> types;
     for (uint32_t k : cols)

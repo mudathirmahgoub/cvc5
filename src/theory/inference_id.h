@@ -266,6 +266,15 @@ enum class InferenceId
   BAGS_FOLD,
   BAGS_CARD,
   BAGS_CARD_EMPTY,
+  // finite model finding (BagsFmf): the size of a table is a natural number
+  // at most the current bound
+  BAGS_FMF_SIZE,
+  // finite model finding: (=> (= s k) (= T shape_k)), shape_k of k rows
+  BAGS_FMF_SHAPE,
+  // finite model finding: a term over tables of known sizes, written out
+  BAGS_FMF_UNFOLD,
+  // finite model finding: (=> b (<= s N)) for --bags-fmf-max=N
+  BAGS_FMF_CAP,
   TABLES_PRODUCT_UP,
   TABLES_PRODUCT_DOWN,
   TABLES_JOIN_DOWN,

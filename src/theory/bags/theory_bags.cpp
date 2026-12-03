@@ -35,6 +35,7 @@ TheoryBags::TheoryBags(Env& env, OutputChannel& out, Valuation valuation)
       d_state(env, valuation),
       d_im(env, *this, d_state),
       d_ig(env, &d_state, &d_im),
+      d_fmf(env, valuation, d_im),
       d_notify(*this, d_im),
       d_statistics(statisticsRegistry()),
       d_rewriter(nodeManager(),
@@ -50,6 +51,7 @@ TheoryBags::TheoryBags(Env& env, OutputChannel& out, Valuation valuation)
   // use the official theory state and inference manager objects
   d_theoryState = &d_state;
   d_inferManager = &d_im;
+  d_solver.setFmf(&d_fmf);
 }
 
 TheoryBags::~TheoryBags() {}
@@ -108,6 +110,12 @@ void TheoryBags::finishInit()
 TrustNode TheoryBags::ppRewrite(TNode atom, std::vector<SkolemLemma>& lems)
 {
   Trace("bags-ppr") << "TheoryBags::ppRewrite " << atom << std::endl;
+
+  if (options().bags.bagsFmf)
+  {
+    // the bag variables of the input are the tables whose sizes BagsFmf bounds
+    d_fmf.preRegisterTable(atom);
+  }
 
   NodeManager* nm = nodeManager();
 
@@ -262,9 +270,32 @@ void TheoryBags::postCheck(Effort effort)
     d_im.doPendingLemmas();
     return;
   }
+  if (effort == EFFORT_FULL && options().bags.bagsFmfGiveUp
+      && d_fmf.isOutOfBound())
+  {
+    // no model has tables within --bags-fmf-max: give up, the answer is
+    // unknown
+    Trace("bags-fmf") << "BagsFmf: out of bound, give up" << std::endl;
+    d_im.setModelUnsound(IncompleteId::BAGS_FMF_BOUND);
+    return;
+  }
   // run the standard strategy check loop, which repeatedly runs the bags
   // strategy and sends the resulting facts and lemmas
   d_strat.postCheck(effort);
+}
+
+void TheoryBags::checkFmf()
+{
+  if (!options().bags.bagsFmf)
+  {
+    return;
+  }
+  std::vector<Node> terms;
+  for (const auto& [k, ts] : d_opMap)
+  {
+    terms.insert(terms.end(), ts.begin(), ts.end());
+  }
+  d_fmf.check(terms);
 }
 
 bool TheoryBags::needsCheckLastEffort()
@@ -399,6 +430,10 @@ void TheoryBags::presolve()
 {
   Trace("bags-presolve") << "Started presolve" << std::endl;
   d_strat.initializeStrategy();
+  if (options().bags.bagsFmf)
+  {
+    d_fmf.presolve(d_im.getDecisionManager());
+  }
   Trace("bags-presolve") << "Finished presolve" << std::endl;
 }
 

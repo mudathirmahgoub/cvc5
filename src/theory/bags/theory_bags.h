@@ -17,6 +17,7 @@
 
 #include "theory/bags/bag_reduction.h"
 #include "theory/bags/bag_solver.h"
+#include "theory/bags/bags_fmf.h"
 #include "theory/bags/bags_rewriter.h"
 #include "theory/bags/bags_statistics.h"
 #include "theory/bags/inference_generator.h"
@@ -71,6 +72,11 @@ class TheoryBags : public Theory
    * collect bags' representatives and all count terms.
    */
   void collectBagsAndCountTerms();
+  /**
+   * The step of finite model finding (--bags-fmf), run after initialize: the
+   * size, shape and unfolding lemmas of BagsFmf for the current bound.
+   */
+  void checkFmf();
 
   //--------------------------------- standard check
   /** Post-check, called after the fact queue of the theory is processed. */
@@ -125,6 +131,8 @@ class TheoryBags : public Theory
   InferenceManager d_im;
   /** The inference generator */
   InferenceGenerator d_ig;
+  /** Finite model finding, with --bags-fmf */
+  BagsFmf d_fmf;
   /** Instance of the above class */
   NotifyClass d_notify;
   /** Statistics for the theory of bags. */

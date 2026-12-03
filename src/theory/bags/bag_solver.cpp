@@ -15,6 +15,7 @@
 #include "expr/emptybag.h"
 #include "options/bags_options.h"
 #include "theory/bags/bag_reduction.h"
+#include "theory/bags/bags_fmf.h"
 #include "theory/bags/bags_utils.h"
 #include "theory/bags/inference_generator.h"
 #include "theory/bags/inference_manager.h"
@@ -48,6 +49,13 @@ BagSolver::BagSolver(Env& env, SolverState& s, InferenceManager& im)
 
 BagSolver::~BagSolver() {}
 
+void BagSolver::setFmf(BagsFmf* fmf) { d_fmf = fmf; }
+
+bool BagSolver::isWrittenOut(const Node& n) const
+{
+  return d_fmf != nullptr && d_fmf->isSkipped(n);
+}
+
 void BagSolver::checkBasicOperations()
 {
   checkDisequalBagTerms();
@@ -63,6 +71,11 @@ void BagSolver::checkBasicOperations()
     while (!it.isFinished())
     {
       Node n = (*it);
+      it++;
+      if (isWrittenOut(n))
+      {
+        continue;
+      }
       Kind k = n.getKind();
       switch (k)
       {
@@ -80,7 +93,6 @@ void BagSolver::checkBasicOperations()
         case Kind::TABLE_GROUP: checkGroup(n); break;
         default: break;
       }
-      it++;
     }
   }
 
@@ -104,13 +116,17 @@ void BagSolver::checkQuantifiedOperations()
     while (!it.isFinished())
     {
       Node n = (*it);
+      it++;
+      if (isWrittenOut(n))
+      {
+        continue;
+      }
       Kind k = n.getKind();
       switch (k)
       {
         case Kind::BAG_MAP: checkMap(n); break;
         default: break;
       }
-      it++;
     }
   }
 
@@ -213,7 +229,7 @@ bool BagSolver::checkBagMake()
     while (!it.isFinished())
     {
       Node n = (*it);
-      if (n.getKind() == Kind::BAG_MAKE)
+      if (n.getKind() == Kind::BAG_MAKE && !isWrittenOut(n))
       {
         Trace("bags-check") << "splitting on node " << std::endl;
         InferInfo i = d_ig.bagMake(n);
@@ -415,7 +431,7 @@ void BagSolver::reduceFoldsLastCall()
   for (size_t i = 0, n = d_folds.size(); i < n; i++)
   {
     Node fold = d_folds[i];
-    if (!d_reducedFolds.insert(fold).second)
+    if (isWrittenOut(fold) || !d_reducedFolds.insert(fold).second)
     {
       continue;
     }

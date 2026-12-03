@@ -68,6 +68,8 @@ enum class IncompleteId
   SETS_RELS_CARD,
   // finite model finding used in combination with set cardinality constraints
   SETS_FMF_BOUND_CARD,
+  // finite model finding for bags found no model within --bags-fmf-max
+  BAGS_FMF_BOUND,
   // we skipped processing a looping word equation
   STRINGS_LOOP_SKIP,
   // we could not simplify a regular expression membership

@@ -44,6 +44,8 @@ void Strategy::initializeStrategy()
   markStartEffort(Theory::EFFORT_FULL);
   // add the inference steps
   addStrategyStep(Step::BAGS_CHECK_INIT);
+  // without --bags-fmf this step does nothing
+  addStrategyStep(Step::BAGS_CHECK_FMF);
   addStrategyStep(Step::BAGS_CHECK_BAG_MAKE);
   addStrategyStep(Step::BAGS_CHECK_BASIC_OPERATIONS);
   addStrategyStep(Step::BAGS_CHECK_QUANTIFIED_OPERATIONS);
@@ -60,6 +62,7 @@ void Strategy::runStep(Step s, Theory::Effort, Theory::Effort effort)
   switch (s)
   {
     case Step::BAGS_CHECK_INIT: d_theory->initialize(); break;
+    case Step::BAGS_CHECK_FMF: d_theory->checkFmf(); break;
     case Step::BAGS_CHECK_BAG_MAKE: d_bagSolver->checkBagMake(); break;
     case Step::BAGS_CHECK_BASIC_OPERATIONS:
       d_bagSolver->checkBasicOperations();

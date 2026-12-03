@@ -602,6 +602,8 @@ libcvc5_add_sources(
   theory/atom_requests.h
   theory/bags/bags_rewriter.cpp
   theory/bags/bags_rewriter.h
+  theory/bags/bags_fmf.cpp
+  theory/bags/bags_fmf.h
   theory/bags/bag_solver.cpp
   theory/bags/bag_solver.h
   theory/bags/bag_reduction.cpp

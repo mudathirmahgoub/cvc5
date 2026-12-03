@@ -58,7 +58,15 @@ enum class InternalSkolemId
   /** Skolem used for subsolver in get-value */
   GET_VALUE_PURIFY,
   /** Input variables for normalizing inputs */
-  NORMALIZE_INPUT_VARIABLE
+  NORMALIZE_INPUT_VARIABLE,
+  /** Finite model finding for bags: the size of a table */
+  BAGS_FMF_SIZE,
+  /** Finite model finding for bags: a row of a table */
+  BAGS_FMF_ROW,
+  /** Finite model finding for bags: the literal of --bags-fmf-max */
+  BAGS_FMF_IN_BOUND,
+  /** Finite model finding for bags: the largest size of a table */
+  BAGS_FMF_MAX
 };
 /** Converts an internal skolem function name to a string. */
 const char* toString(InternalSkolemId id);

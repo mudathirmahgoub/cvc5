@@ -178,6 +178,10 @@ const char* toString(InferenceId i)
     case InferenceId::BAGS_FILTER_UP: return "BAGS_FILTER_UP";
     case InferenceId::BAGS_FOLD: return "BAGS_FOLD";
     case InferenceId::BAGS_CARD: return "BAGS_CARD";
+    case InferenceId::BAGS_FMF_SIZE: return "BAGS_FMF_SIZE";
+    case InferenceId::BAGS_FMF_SHAPE: return "BAGS_FMF_SHAPE";
+    case InferenceId::BAGS_FMF_UNFOLD: return "BAGS_FMF_UNFOLD";
+    case InferenceId::BAGS_FMF_CAP: return "BAGS_FMF_CAP";
     case InferenceId::BAGS_CARD_EMPTY: return "BAGS_CARD_EMPTY";
     case InferenceId::TABLES_PRODUCT_UP: return "TABLES_PRODUCT_UP";
     case InferenceId::TABLES_PRODUCT_DOWN: return "TABLES_PRODUCT_DOWN";

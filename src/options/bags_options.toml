@@ -32,3 +32,43 @@ name   = "Bags Theory"
   type       = "bool"
   default    = "true"
   help       = "when two bag terms of the same kind are disequal, infer that some pair of their arguments is: the converse of congruence, which localizes the difference between two relational-algebra terms of one shape"
+
+[[option]]
+  name       = "bagsFmf"
+  category   = "regular"
+  long       = "bags-fmf"
+  type       = "bool"
+  default    = "false"
+  help       = "finite model finding for bags: look for models whose bag variables have few elements, smallest sum of sizes first, and write the bag terms over them out at each size"
+
+[[option]]
+  name       = "bagsFmfMax"
+  category   = "regular"
+  long       = "bags-fmf-max=N"
+  type       = "int64_t"
+  default    = "-1"
+  help       = "with --bags-fmf, consider bag variables of at most N elements only; the answer is unknown when no model is that small (-1: no limit, default)"
+
+[[option]]
+  name       = "bagsFmfUnfold"
+  category   = "expert"
+  long       = "bags-fmf-unfold"
+  type       = "bool"
+  default    = "true"
+  help       = "with --bags-fmf, write each bag term over bag variables of known sizes out over their elements"
+
+[[option]]
+  name       = "bagsFmfGiveUp"
+  category   = "regular"
+  long       = "bags-fmf-give-up"
+  type       = "bool"
+  default    = "false"
+  help       = "with --bags-fmf-max, answer unknown as soon as no model is within the bound, instead of going on without bounds"
+
+[[option]]
+  name       = "bagsFmfSum"
+  category   = "expert"
+  long       = "bags-fmf-sum"
+  type       = "bool"
+  default    = "false"
+  help       = "with --bags-fmf, bound the sum of the sizes of the bag variables, not the largest size"

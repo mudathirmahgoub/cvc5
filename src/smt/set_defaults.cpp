@@ -957,6 +957,11 @@ void SetDefaults::setDefaultsPost(const LogicInfo& logic, Options& opts) const
     SET_AND_NOTIFY(arrays, arraysOptimizeLinear, false, "models");
   }
 
+  if (opts.bags.bagsFmfMax >= 0)
+  {
+    SET_AND_NOTIFY_IF_NOT_USER(bags, bagsFmf, true, "bags-fmf-max");
+  }
+
   if (opts.strings.stringFMF)
   {
     SET_AND_NOTIFY_IF_NOT_USER_VAL_SYM(strings,

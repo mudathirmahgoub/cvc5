@@ -35,6 +35,8 @@ enum class Step : uint32_t
   BREAK,
   // collect the bag and count terms of the current equality engine
   BAGS_CHECK_INIT,
+  // finite model finding for bags: size, shape and unfolding lemmas
+  BAGS_CHECK_FMF,
   // check the bag.bag operator
   BAGS_CHECK_BAG_MAKE,
   // check basic bag operations without quantifiers

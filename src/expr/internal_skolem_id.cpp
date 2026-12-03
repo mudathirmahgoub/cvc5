@@ -35,6 +35,10 @@ const char* toString(InternalSkolemId id)
     case InternalSkolemId::QUANTIFIERS_ATTRIBUTE_INTERNAL:
       return "QUANTIFIERS_ATTRIBUTE_INTERNAL";
     case InternalSkolemId::GET_VALUE_PURIFY: return "GET_VALUE_PURIFY";
+    case InternalSkolemId::BAGS_FMF_SIZE: return "BAGS_FMF_SIZE";
+    case InternalSkolemId::BAGS_FMF_ROW: return "BAGS_FMF_ROW";
+    case InternalSkolemId::BAGS_FMF_IN_BOUND: return "BAGS_FMF_IN_BOUND";
+    case InternalSkolemId::BAGS_FMF_MAX: return "BAGS_FMF_MAX";
     default: return "?";
   }
 }

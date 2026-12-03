@@ -26,6 +26,7 @@ namespace theory {
 namespace bags {
 
 class InferenceManager;
+class BagsFmf;
 class SolverState;
 class TermRegistry;
 
@@ -37,6 +38,11 @@ class BagSolver : protected EnvObj
  public:
   BagSolver(Env& env, SolverState& s, InferenceManager& im);
   ~BagSolver();
+  /**
+   * Sets the finite model finding of the theory, whose terms written out over
+   * tables of known sizes this class skips (see BagsFmf::isWrittenOut).
+   */
+  void setFmf(BagsFmf* fmf);
 
   /**
    * apply inference rules for basic bag operators without quantifiers:
@@ -85,6 +91,13 @@ class BagSolver : protected EnvObj
   bool checkBagMake();
 
  private:
+  /**
+   * Whether n is equal to its form written out by finite model finding: its
+   * own rules are then redundant, everything about it comes from that form.
+   */
+  bool isWrittenOut(const Node& n) const;
+  /** The finite model finding of the theory, or null */
+  BagsFmf* d_fmf = nullptr;
   /** apply inference rules for empty bags */
   void checkEmpty(const Node& n);
 

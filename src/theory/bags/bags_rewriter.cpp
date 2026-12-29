@@ -3171,9 +3171,15 @@ std::vector<Node> BagsRewriter::dropImpliedConjuncts(
   std::map<Node, Node> fixed;
   for (const Node& c : flat)
   {
-    if (c.getKind() == Kind::EQUAL && c[0].isConst() != c[1].isConst())
+    if (c.getKind() != Kind::EQUAL)
     {
-      fixed.emplace(c[0].isConst() ? c[1] : c[0], c[0].isConst() ? c[0] : c[1]);
+      continue;
+    }
+    bool isConst0 = c[0].isConst();
+    bool isConst1 = c[1].isConst();
+    if (isConst0 != isConst1)
+    {
+      fixed.emplace(c[isConst0 ? 1 : 0], c[isConst0 ? 0 : 1]);
     }
   }
   // nonNull: the terms that a membership conjunct puts in a column that is

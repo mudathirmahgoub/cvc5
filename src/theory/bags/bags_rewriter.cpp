@@ -10206,10 +10206,14 @@ int BagsRewriter::columnOf(const Node& arg, const Node& row) const
   // step reads a column that is never null
   Node a = arg;
   if (a.getKind() == Kind::APPLY_CONSTRUCTOR && a.getNumChildren() == 1
-      && a[0].getKind() == Kind::APPLY_SELECTOR
-      && a[0][0].getType() == a.getType())
+      && a[0].getKind() == Kind::APPLY_SELECTOR)
   {
-    a = a[0][0];
+    TypeNode innerType = a[0][0].getType();
+    TypeNode outerType = a.getType();
+    if (innerType == outerType)
+    {
+      a = a[0][0];
+    }
   }
   if (a.getKind() != Kind::APPLY_SELECTOR || a[0] != row
       || !row.getType().isTuple())

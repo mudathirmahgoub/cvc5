@@ -1,3 +1,4 @@
+; REQUIRES: unrestricted-mode
 ; COMMAND-LINE: --sets-to-bags=setof --mbqi
 ; EXPECT: sat
 ; The subsolver of MBQI inherits --sets-to-bags and requires models.

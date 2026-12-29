@@ -1,3 +1,4 @@
+; REQUIRES: unrestricted-mode
 ; COMMAND-LINE: --sets-to-bags=relaxed
 ; EXPECT: sat
 ; This is unsat for sets, but sat for bags, e.g. A = {|(x, 2)|} and

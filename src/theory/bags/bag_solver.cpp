@@ -329,8 +329,8 @@ Node BagSolver::countLemma(const Node& fold)
   {
     // (and (>= F 0) (= (= F 0) (= X (as bag.empty (Bag T)))))
     return nm->mkNode(Kind::AND,
-                      nm->mkNode(Kind::GEQ, fold, zero),
-                      fold.eqNode(zero).eqNode(fold[2].eqNode(empty)));
+                      {nm->mkNode(Kind::GEQ, fold, zero),
+                       fold.eqNode(zero).eqNode(fold[2].eqNode(empty))});
   }
   // (nullable.some (+ (nullable.val a) 1)) from (nullable.some 0), where
   // (nullable.val a) is the selector of a's constructor, sel below
@@ -351,9 +351,9 @@ Node BagSolver::countLemma(const Node& fold)
         Node some =
             nm->mkNode(Kind::APPLY_CONSTRUCTOR, body.getOperator(), value);
         return nm->mkNode(Kind::AND,
-                          fold.eqNode(some),
-                          nm->mkNode(Kind::GEQ, value, zero),
-                          value.eqNode(zero).eqNode(fold[2].eqNode(empty)));
+                          {fold.eqNode(some),
+                           nm->mkNode(Kind::GEQ, value, zero),
+                           value.eqNode(zero).eqNode(fold[2].eqNode(empty))});
       }
     }
   }
@@ -385,7 +385,11 @@ void BagSolver::checkFolds()
     {
       Node a = d_folds[i];
       Node b = d_folds[j];
-      if (a.getType() != b.getType() || a[2].getType() != b[2].getType()
+      TypeNode typeA = a.getType();
+      TypeNode typeB = b.getType();
+      TypeNode bagTypeA = a[2].getType();
+      TypeNode bagTypeB = b[2].getType();
+      if (typeA != typeB || bagTypeA != bagTypeB
           || (a[0] == b[0] && a[1] == b[1]))
       {
         // folds of different types never meet, and folds over bags of

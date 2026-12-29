@@ -1,3 +1,4 @@
+; REQUIRES: unrestricted-mode
 ; COMMAND-LINE: --sets-to-bags=relaxed
 ; EXPECT: unsat
 ; A set union is converted to a bag.setof of a bag union, hence A is a set.

@@ -1,3 +1,4 @@
+; REQUIRES: unrestricted-mode
 ; COMMAND-LINE: --sets-to-bags=setof
 ; EXPECT: sat
 (set-logic HO_ALL)

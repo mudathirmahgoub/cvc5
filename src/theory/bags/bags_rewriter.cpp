@@ -1966,8 +1966,7 @@ std::vector<std::set<uint32_t>> BagsRewriter::rowKeys(const Node& B) const
   return minimal;
 }
 
-std::vector<std::set<uint32_t>> BagsRewriter::rowKeysByKind(
-    const Node& B) const
+std::vector<std::set<uint32_t>> BagsRewriter::rowKeysByKind(const Node& B) const
 {
   std::vector<std::set<uint32_t>> keys;
   TypeNode et = B.getType().getBagElementType();
@@ -2836,61 +2835,12 @@ BagsRewriteResponse BagsRewriter::postRewriteFilter(const TNode& n) const
                                      Rewrite::FILTER_CONFLICTING_CONSTANTS);
         }
       }
-      // nonNull: the terms that a membership conjunct puts in a column that is
-      // never null. For (>= (bag.count (tuple a e) Y) 1) and column 1 of Y
-      // never null (see nonNullColumns), the row (tuple a e) is in Y, so e is
-      // not null.
-      std::set<Node> nonNull;
-      for (const Node& c : flat)
-      {
-        if (c.getKind() == Kind::GEQ && c[1].isConst()
-            && c[1].getConst<Rational>() == Rational(1)
-            && c[0].getKind() == Kind::BAG_COUNT
-            && c[0][0].getKind() == Kind::APPLY_CONSTRUCTOR
-            && c[0][1].getType().getBagElementType().isTuple())
-        {
-          std::set<uint32_t> nn = nonNullColumns(c[0][1]);
-          for (uint32_t k : nn)
-          {
-            if (k < c[0][0].getNumChildren())
-            {
-              nonNull.insert(c[0][0][k]);
-            }
-          }
-        }
-      }
       // FILTER_KNOWN_NONEMPTY: a bag that a membership conjunct finds a row in,
       // or a bag that it reaches that row from through maps, filters and
       // bag.setof, is not empty, and a conjunct that says so goes; the filter
       // is empty when a conjunct says that the bag is empty (see rewrites.h)
       {
-        std::set<Node> nonEmpty;
-        for (const Node& c : flat)
-        {
-          if (c.getKind() == Kind::GEQ && c[1].isConst()
-              && c[1].getConst<Rational>() == Rational(1)
-              && c[0].getKind() == Kind::BAG_COUNT)
-          {
-            Node X = c[0][1];
-            while (true)
-            {
-              nonEmpty.insert(X);
-              if (X.getKind() == Kind::BAG_MAP
-                  || X.getKind() == Kind::BAG_FILTER)
-              {
-                X = X[1];
-              }
-              else if (X.getKind() == Kind::BAG_SETOF)
-              {
-                X = X[0];
-              }
-              else
-              {
-                break;
-              }
-            }
-          }
-        }
+        std::set<Node> nonEmpty = nonEmptyBags(flat);
         bool changed = false;
         std::vector<Node> rewritten;
         for (const Node& c : flat)
@@ -2931,71 +2881,8 @@ BagsRewriteResponse BagsRewriter::postRewriteFilter(const TNode& n) const
         }
       }
       // FILTER_CONFLICTING_CONSTANTS, second part: a conjunct that other
-      // conjuncts imply goes. These are
-      // - a tester of the constructor of the constant that fixed maps its
-      //   argument to, as (nullable.is_some a) next to (= a (nullable.some 5));
-      // - (nullable.is_some e), or (not (= (as nullable.null (Nullable Int))
-      //   e)) either way round, for e in nonNull;
-      // - (>= (* a b) 1), of integers, next to (>= a 1) and (>= b 1): a
-      //   product of positive integers is positive. Such a conjunct tests that
-      //   the product of the counts of rows of two groups is positive.
-      // positive holds the integer terms a of the conjuncts (>= a 1).
-      std::set<Node> positive;
-      for (const Node& c : flat)
-      {
-        if (c.getKind() == Kind::GEQ && c[1].isConst()
-            && c[1].getConst<Rational>() == Rational(1)
-            && c[0].getType().isInteger())
-        {
-          positive.insert(c[0]);
-        }
-      }
-      std::vector<Node> kept;
-      for (const Node& c : flat)
-      {
-        if (c.getKind() == Kind::GEQ && c[1].isConst()
-            && c[1].getConst<Rational>() == Rational(1)
-            && (c[0].getKind() == Kind::MULT
-                || c[0].getKind() == Kind::NONLINEAR_MULT))
-        {
-          // the product goes when every factor is in positive
-          bool implied = true;
-          for (const Node& m : c[0])
-          {
-            implied = implied && positive.count(m) > 0;
-          }
-          if (implied)
-          {
-            continue;
-          }
-        }
-        // ci is the index of the constructor that c tests a for, when c is a
-        // tester, and -1 otherwise
-        Node a;
-        int ci = datatypes::utils::isTester(c, a);
-        auto it = ci >= 0 ? fixed.find(a) : fixed.end();
-        if (it != fixed.end() && it->second.getKind() == Kind::APPLY_CONSTRUCTOR
-            && datatypes::utils::indexOf(it->second.getOperator())
-                   == static_cast<size_t>(ci))
-        {
-          // a is fixed to a constant of the constructor that c tests for
-          continue;
-        }
-        if (ci >= 0 && nonNull.count(a) && a.getType().isNullable()
-            && a.getType().getDType()[ci].getNumArgs() == 1)
-        {
-          // c tests a, which is not null, for nullable.some, the constructor
-          // of a nullable sort that has an argument
-          continue;
-        }
-        if (c.getKind() == Kind::NOT && c[0].getKind() == Kind::EQUAL
-            && ((isNullConstant(c[0][0]) && nonNull.count(c[0][1]))
-                || (isNullConstant(c[0][1]) && nonNull.count(c[0][0]))))
-        {
-          continue;
-        }
-        kept.push_back(c);
-      }
+      // conjuncts imply goes, see dropImpliedConjuncts
+      std::vector<Node> kept = dropImpliedConjuncts(flat);
       // when a conjunct went, the filter by the others, or by true when none
       // is left
       if (kept.size() < flat.size())
@@ -3245,6 +3132,166 @@ BagsRewriteResponse BagsRewriter::postRewriteFilter(const TNode& n) const
   }
 }
 
+std::set<Node> BagsRewriter::nonEmptyBags(const std::vector<Node>& flat) const
+{
+  std::set<Node> nonEmpty;
+  for (const Node& c : flat)
+  {
+    if (c.getKind() == Kind::GEQ && c[1].isConst()
+        && c[1].getConst<Rational>() == Rational(1)
+        && c[0].getKind() == Kind::BAG_COUNT)
+    {
+      Node X = c[0][1];
+      while (true)
+      {
+        nonEmpty.insert(X);
+        if (X.getKind() == Kind::BAG_MAP || X.getKind() == Kind::BAG_FILTER)
+        {
+          X = X[1];
+        }
+        else if (X.getKind() == Kind::BAG_SETOF)
+        {
+          X = X[0];
+        }
+        else
+        {
+          break;
+        }
+      }
+    }
+  }
+  return nonEmpty;
+}
+
+std::vector<Node> BagsRewriter::dropImpliedConjuncts(
+    const std::vector<Node>& flat) const
+{
+  // fixed maps each term that a conjunct (= a c) or (= c a) fixes to its
+  // constant c
+  std::map<Node, Node> fixed;
+  for (const Node& c : flat)
+  {
+    if (c.getKind() == Kind::EQUAL && c[0].isConst() != c[1].isConst())
+    {
+      fixed.emplace(c[0].isConst() ? c[1] : c[0], c[0].isConst() ? c[0] : c[1]);
+    }
+  }
+  // nonNull: the terms that a membership conjunct puts in a column that is
+  // never null. For (>= (bag.count (tuple a e) Y) 1) and column 1 of Y
+  // never null (see nonNullColumns), the row (tuple a e) is in Y, so e is
+  // not null.
+  std::set<Node> nonNull;
+  for (const Node& c : flat)
+  {
+    if (c.getKind() == Kind::GEQ && c[1].isConst()
+        && c[1].getConst<Rational>() == Rational(1)
+        && c[0].getKind() == Kind::BAG_COUNT
+        && c[0][0].getKind() == Kind::APPLY_CONSTRUCTOR
+        && c[0][1].getType().getBagElementType().isTuple())
+    {
+      std::set<uint32_t> nn = nonNullColumns(c[0][1]);
+      for (uint32_t k : nn)
+      {
+        if (k < c[0][0].getNumChildren())
+        {
+          nonNull.insert(c[0][0][k]);
+        }
+      }
+    }
+  }
+  // The conjuncts that go are
+  // - a tester of the constructor of the constant that fixed maps its
+  //   argument to, as (nullable.is_some a) next to (= a (nullable.some 5));
+  // - (nullable.is_some e), or (not (= (as nullable.null (Nullable Int))
+  //   e)) either way round, for e in nonNull;
+  // - (>= (* a b) 1), of integers, next to (>= a 1) and (>= b 1): a
+  //   product of positive integers is positive. Such a conjunct tests that
+  //   the product of the counts of rows of two groups is positive.
+  // positive holds the integer terms a of the conjuncts (>= a 1).
+  std::set<Node> positive;
+  for (const Node& c : flat)
+  {
+    if (c.getKind() == Kind::GEQ && c[1].isConst()
+        && c[1].getConst<Rational>() == Rational(1)
+        && c[0].getType().isInteger())
+    {
+      positive.insert(c[0]);
+    }
+  }
+  std::vector<Node> kept;
+  for (const Node& c : flat)
+  {
+    if (c.getKind() == Kind::GEQ && c[1].isConst()
+        && c[1].getConst<Rational>() == Rational(1)
+        && (c[0].getKind() == Kind::MULT
+            || c[0].getKind() == Kind::NONLINEAR_MULT))
+    {
+      // the product goes when every factor is in positive
+      bool implied = true;
+      for (const Node& m : c[0])
+      {
+        implied = implied && positive.count(m) > 0;
+      }
+      if (implied)
+      {
+        continue;
+      }
+    }
+    // ci is the index of the constructor that c tests a for, when c is a
+    // tester, and -1 otherwise
+    Node a;
+    int ci = datatypes::utils::isTester(c, a);
+    auto it = ci >= 0 ? fixed.find(a) : fixed.end();
+    if (it != fixed.end() && it->second.getKind() == Kind::APPLY_CONSTRUCTOR
+        && datatypes::utils::indexOf(it->second.getOperator())
+               == static_cast<size_t>(ci))
+    {
+      // a is fixed to a constant of the constructor that c tests for
+      continue;
+    }
+    if (ci >= 0 && nonNull.count(a) && a.getType().isNullable()
+        && a.getType().getDType()[ci].getNumArgs() == 1)
+    {
+      // c tests a, which is not null, for nullable.some, the constructor
+      // of a nullable sort that has an argument
+      continue;
+    }
+    if (c.getKind() == Kind::NOT && c[0].getKind() == Kind::EQUAL
+        && ((isNullConstant(c[0][0]) && nonNull.count(c[0][1]))
+            || (isNullConstant(c[0][1]) && nonNull.count(c[0][0]))))
+    {
+      continue;
+    }
+    kept.push_back(c);
+  }
+  return kept;
+}
+
+bool BagsRewriter::impliedByConjuncts(const Node& c,
+                                      const std::vector<Node>& conjuncts) const
+{
+  // FILTER_KNOWN_NONEMPTY drops (not (= (as bag.empty (Bag T)) X)), either way
+  // round, for a bag X that a conjunct finds a row in
+  if (c.getKind() == Kind::NOT && c[0].getKind() == Kind::EQUAL
+      && c[0][0].getType().isBag())
+  {
+    std::set<Node> nonEmpty = nonEmptyBags(conjuncts);
+    for (size_t side = 0; side < 2; side++)
+    {
+      if (c[0][side].getKind() == Kind::BAG_EMPTY
+          && nonEmpty.count(c[0][1 - side]) > 0)
+      {
+        return true;
+      }
+    }
+  }
+  // FILTER_CONFLICTING_CONSTANTS drops what dropImpliedConjuncts does
+  std::vector<Node> all = conjuncts;
+  all.push_back(c);
+  std::vector<Node> kept = dropImpliedConjuncts(all);
+  return std::find(kept.begin(), kept.end(), c) == kept.end();
+}
+
 BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
     const TNode& n) const
 {
@@ -3429,15 +3476,17 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
       {
         continue;
       }
-      // nor one that the first column's component has already: moved into it
+      // nor one that the first column's component has already, or whose own
+      // conditions imply it: moved into it
       // (FILTER_INTO_SETOF), it would merge with its own (FILTER_FILTER) and
       // this filter would come back
       Node uj = rowVariable(comps[j].getType().getBagElementType());
-      Node cj = d_rewriter->rewrite(c.substitute(
-          TNode(fromCol),
-          TNode(datatypes::TupleUtils::nthElementOfTuple(uj,
-                                                          first - starts[j]))));
-      if (own[j].count(cj))
+      Node cj = d_rewriter->rewrite(
+          c.substitute(TNode(fromCol),
+                       TNode(datatypes::TupleUtils::nthElementOfTuple(
+                           uj, first - starts[j]))));
+      if (own[j].count(cj)
+          || impliedByConjuncts(cj, {own[j].begin(), own[j].end()}))
       {
         continue;
       }
@@ -3450,6 +3499,15 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
       // product: (nullable.is_some ((_ tuple.select 0) t)) for a column 0
       // that is never null would go again, see assumeNonNull
       if (assumeNonNull(c2, r, nonNullColumns(n[1])) != c2)
+      {
+        continue;
+      }
+      // nor one that the other conjuncts imply, which the rules above would
+      // drop again: (nullable.is_some ((_ tuple.select 0) t)) next to
+      // (= ((_ tuple.select 0) t) (nullable.some 1)), see impliedByConjuncts
+      std::vector<Node> others = conjuncts;
+      others.insert(others.end(), added.begin(), added.end());
+      if (impliedByConjuncts(c2, others))
       {
         continue;
       }

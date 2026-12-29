@@ -930,6 +930,28 @@ class BagsRewriter : public TheoryRewriter
    */
   BagsRewriteResponse rewriteFilterCountPositive(const TNode& n) const;
   /**
+   * The bags that a membership conjunct (>= (bag.count e X) 1) finds a row in:
+   * X, and the bags that X reaches that row from through bag.map, bag.filter
+   * and bag.setof. FILTER_KNOWN_NONEMPTY drops a conjunct that says that one of
+   * them is not empty.
+   */
+  std::set<Node> nonEmptyBags(const std::vector<Node>& flat) const;
+  /**
+   * The conjuncts flat of a filter without those that the others imply, as
+   * FILTER_CONFLICTING_CONSTANTS drops them:
+   *   {(nullable.is_some a), (= a (nullable.some 5))}
+   *   ---> {(= a (nullable.some 5))}
+   */
+  std::vector<Node> dropImpliedConjuncts(const std::vector<Node>& flat) const;
+  /**
+   * Whether a filter by conjuncts and c would drop c again, by
+   * FILTER_KNOWN_NONEMPTY or FILTER_CONFLICTING_CONSTANTS. A rule that adds a
+   * conjunct to a filter asks this first: the rules would otherwise undo each
+   * other without end.
+   */
+  bool impliedByConjuncts(const Node& c,
+                          const std::vector<Node>& conjuncts) const;
+  /**
    * FILTER_JOIN_TRANSITIVE, a condition that the rows of one side of a join
    * satisfy on a column that the join equates with others holds of the first
    * column of their class too, and joins the filter, so that it is on both

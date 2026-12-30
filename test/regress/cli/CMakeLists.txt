@@ -3098,6 +3098,7 @@ set(regress_1_tests
   regress1/bags/rewriter/aggr_rollup_max_of_expression.smt2
   regress1/bags/rewriter/canonical_function_variable.smt2
   regress1/bags/rewriter/canonical_variable.smt2
+  regress1/bags/rewriter/canonical_variable_shadow.smt2
   regress1/bags/rewriter/count_declared_table.smt2
   regress1/bags/rewriter/count_map_filter_keys_join.smt2
   regress1/bags/rewriter/eager_aggr_int_join_key.smt2

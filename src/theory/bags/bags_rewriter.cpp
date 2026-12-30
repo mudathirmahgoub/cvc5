@@ -8218,8 +8218,11 @@ Node BagsRewriter::simplifyIteSame(const Node& body) const
 // for the same N. First, f's body is simplified (see simplifyIteSame), so that
 // (ite (= a b) b a) in it is a. Two lambdas one inside the other have
 // different keys, as the key of the outer one holds the converted inner one,
-// so canonical names never shadow each other. The key does not change when a
-// lambda inside or around f is renamed, so renaming terminates.
+// so lambdas named by this function do not shadow each other. A substitution
+// into a named lambda can still put a lambda of the same name inside it; the
+// lambda rewriter then renames both (see TheoryUfRewriter::rewriteLambda). The
+// key does not change when a lambda inside or around f is renamed, so renaming
+// terminates.
 Node BagsRewriter::canonicalLambda(const Node& f) const
 {
   Assert(f.getKind() == Kind::LAMBDA);

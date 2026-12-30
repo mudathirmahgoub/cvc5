@@ -3119,6 +3119,7 @@ set(regress_1_tests
   regress1/bags/rewriter/map_filter_nullable.smt2
   regress1/bags/rewriter/map_identity.smt2
   regress1/bags/rewriter/product_assoc.smt2
+  regress1/bags/rewriter/purify_before_lambda_lift.smt2
   regress1/bags/rewriter/setof_absorb.smt2
   regress1/bags/rewriter/setof_constant_map_model.smt2
   regress1/bags/rewriter/setof_map_datatype.smt2

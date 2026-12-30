@@ -12,6 +12,8 @@
 
 #include "prop/skolem_def_manager.h"
 
+#include "expr/skolem_manager.h"
+
 namespace cvc5::internal {
 namespace prop {
 
@@ -102,15 +104,21 @@ bool SkolemDefManager::hasSkolems(TNode n)
         visit.pop_back();
         Kind ck = cur.getKind();
         // We have skolems if we are a skolem that has a definition, or
-        // we are a Boolean term variable. For Boolean term variables, we do
-        // not make this test depend on whether the skolem has a definition,
-        // since that is prone to change if the Boolean term variable was
+        // we are a Boolean term variable or a purification skolem. For the
+        // latter two, we do not make this test depend on whether the skolem
+        // has a definition, since that is prone to change if the skolem was
         // introduced in a lemma prior to its definition being introduced.
         // This is for example the case in strings reduction for Booleans,
-        // ground term purification for E-matching, etc.
-        d_hasSkolems[cur] = (ck == Kind::SKOLEM
-                             && (d_skDefs.find(cur) != d_skDefs.end()
-                                 || cur.getType().isBoolean()));
+        // ground term purification for E-matching, and for a term that the
+        // theory of bags purifies before lambda lifting does.
+        SkolemId id = SkolemId::NONE;
+        Node cacheVal;
+        d_hasSkolems[cur] =
+            (ck == Kind::SKOLEM
+             && (d_skDefs.find(cur) != d_skDefs.end()
+                 || cur.getType().isBoolean()
+                 || (SkolemManager::isSkolemFunction(cur, id, cacheVal)
+                     && id == SkolemId::PURIFY)));
       }
       else
       {

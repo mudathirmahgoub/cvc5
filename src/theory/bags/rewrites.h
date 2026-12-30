@@ -1227,9 +1227,10 @@ enum class Rewrite : uint32_t
    *                         (= ((_ tuple.select 1) t) 5))
    *                       X)))
    *
-   * Also for X a table constant, as its own identity map; that form builds a
-   * lambda, so it needs the higher-order flag, see the constructor of
-   * BagsRewriter.
+   * Also for X a table constant, as its own identity map, when the probe reads
+   * a bound variable: the solver needs the ground counts of X itself, to relate
+   * them to what X is equal to. That form builds a lambda, so it needs the
+   * higher-order flag, see the constructor of BagsRewriter.
    */
   COUNT_MAP_CONST_PROBE,
   /**

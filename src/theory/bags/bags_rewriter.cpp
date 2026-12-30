@@ -487,13 +487,15 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
       }
     }
   }
-  // a table constant whose rows have the sort of the probe
+  // a table constant whose rows have the sort of the probe, and a probe that
+  // reads a variable of an enclosing lambda
   bool rowProbe = false;
   if (n[1].getKind() == Kind::VARIABLE)
   {
     TypeNode rowType = n[1].getType().getBagElementType();
     TypeNode probeType = n[0].getType();
-    rowProbe = rowType.isTuple() && rowType == probeType;
+    rowProbe =
+        rowType.isTuple() && rowType == probeType && expr::hasFreeVar(n[0]);
   }
   if ((n[1].getKind() == Kind::BAG_MAP || rowProbe) && isTupleTerm(n[0])
       && n[0].getNumChildren() > 1)
@@ -502,9 +504,13 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
     // copies column j of its row there, so only the rows of X whose column j is
     // c can give the probe: column k leaves the probe and the map, which goes
     // over those rows (see rewrites.h). A table constant X that the input
-    // declares (Kind::VARIABLE) counts as its own identity map, but a skolem
-    // that the solver introduced by purification does not: rewriting the counts
-    // in those makes the solver introduce more of them.
+    // declares (Kind::VARIABLE) counts as its own identity map when the probe
+    // reads a bound variable, as in the predicate of a semi-join. A ground
+    // probe stays: with Y = (bag (tuple 0 1) 2) asserted, the solver learns
+    // (bag.count (tuple 0 1) Y) = 2 by congruence, which needs that count to
+    // stay a term over Y. A skolem that the solver introduced by purification
+    // does not count as an identity map either: rewriting the counts in those
+    // makes the solver introduce more of them.
     Node mapped = n[1];
     if (mapped.getKind() != Kind::BAG_MAP && !d_higherOrder)
     {

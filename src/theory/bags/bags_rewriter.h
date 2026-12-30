@@ -791,6 +791,18 @@ class BagsRewriter : public TheoryRewriter
                          const Node& w,
                          std::set<Node>& out) const;
   /**
+   * Whether every element w of A satisfies c because c says that w is in a bag
+   * M that A is part of (see isPartOf). For X : (Bag (Tuple Int)), true for
+   *   A = (bag.setof (bag.filter p X)) and c = (>= (bag.count w X) 1)
+   */
+  bool impliesMembership(const Node& A, const Node& w, const Node& c) const;
+  /**
+   * Whether every element of A is an element of M, read off their structure:
+   * false means unknown. True for
+   *   A = (bag.map f (bag.filter p X)) and M = (bag.map f X)
+   */
+  bool isPartOf(const Node& A, const Node& M) const;
+  /**
    * FILTER_KNOWN_MEMBERSHIP: body, the predicate of a filter over the rows t of
    * A, without the membership conjuncts that every row of A satisfies, or that
    * another conjunct implies. For X : (Bag (Tuple Int Int)), A the product of X

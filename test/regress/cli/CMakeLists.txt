@@ -3106,6 +3106,7 @@ set(regress_1_tests
   regress1/bags/rewriter/filter_count_positive.smt2
   regress1/bags/rewriter/filter_sort_conjuncts.smt2
   regress1/bags/rewriter/fold_tuple.smt2
+  regress1/bags/rewriter/intersection_share_membership.smt2
   regress1/bags/rewriter/intersection_sort.smt2
   regress1/bags/rewriter/join_transitive_implied_component.smt2
   regress1/bags/rewriter/join_transitive_implied_constant.smt2

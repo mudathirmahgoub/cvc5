@@ -1124,7 +1124,10 @@ BagsRewriteResponse BagsRewriter::rewriteIntersectionMin(const TNode& n) const
     // B that is also in A does too, and the other way round: each side gets a
     // filter by the conditions of the other that it lacks, which the filter
     // rules merge, so that both sides have the same filters (see rewrites.h).
-    // Each new filter is rewritten here, to see whether anything changed.
+    // Each new filter is rewritten here, to see whether anything changed. The
+    // membership in M is not given to a side that is part of M already:
+    // SEMI_TO_INTERSECTION turns that filter into an intersection with M, whose
+    // sides would share their conditions again, forever.
     Node w = rowVariable(n.getType().getBagElementType());
     std::set<Node> qa, qb;
     elementConditions(n[0], w, qa);
@@ -1132,14 +1135,14 @@ BagsRewriteResponse BagsRewriter::rewriteIntersectionMin(const TNode& n) const
     std::vector<Node> toA, toB;
     for (const Node& c : qb)
     {
-      if (qa.count(c) == 0)
+      if (qa.count(c) == 0 && !impliesMembership(n[0], w, c))
       {
         toA.push_back(c);
       }
     }
     for (const Node& c : qa)
     {
-      if (qb.count(c) == 0)
+      if (qb.count(c) == 0 && !impliesMembership(n[1], w, c))
       {
         toB.push_back(c);
       }
@@ -3834,6 +3837,65 @@ void BagsRewriter::elementConditions(const Node& A,
       return;
     }
     default: return;
+  }
+}
+
+bool BagsRewriter::impliesMembership(const Node& A,
+                                     const Node& w,
+                                     const Node& c) const
+{
+  // c is (>= (bag.count E M) 1)
+  if (c.getKind() != Kind::GEQ || !c[1].isConst()
+      || c[1].getConst<Rational>() != Rational(1)
+      || c[0].getKind() != Kind::BAG_COUNT)
+  {
+    return false;
+  }
+  // E is w, or the tuple of all its columns in order
+  Node E = c[0][0];
+  if (E != w)
+  {
+    if (!isTupleTerm(E) || E.getType() != w.getType())
+    {
+      return false;
+    }
+    for (size_t k = 0, m = E.getNumChildren(); k < m; k++)
+    {
+      if (E[k] != datatypes::TupleUtils::nthElementOfTuple(w, k))
+      {
+        return false;
+      }
+    }
+  }
+  return isPartOf(A, c[0][1]);
+}
+
+bool BagsRewriter::isPartOf(const Node& A, const Node& M) const
+{
+  if (A == M)
+  {
+    return true;
+  }
+  // the elements of M are those of M[0], or those in both M[0] and M[1]
+  if (M.getKind() == Kind::BAG_SETOF)
+  {
+    return isPartOf(A, M[0]);
+  }
+  if (M.getKind() == Kind::BAG_INTER_MIN)
+  {
+    return isPartOf(A, M[0]) && isPartOf(A, M[1]);
+  }
+  switch (A.getKind())
+  {
+    case Kind::BAG_SETOF:
+    case Kind::BAG_DIFFERENCE_SUBTRACT:
+    case Kind::BAG_DIFFERENCE_REMOVE: return isPartOf(A[0], M);
+    case Kind::BAG_INTER_MIN: return isPartOf(A[0], M) || isPartOf(A[1], M);
+    case Kind::BAG_FILTER: return isPartOf(A[1], M);
+    case Kind::BAG_MAP:
+      return M.getKind() == Kind::BAG_MAP && A[0] == M[0]
+             && isPartOf(A[1], M[1]);
+    default: return false;
   }
 }
 

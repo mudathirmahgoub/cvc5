@@ -3523,6 +3523,21 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
       {
         continue;
       }
+      // nor one that is gone once FILTER_INTO_SETOF has moved it into the set
+      // (bag.setof X), which own[j] does not always show. For p a condition on
+      // the row and c a closed term, (or p c) goes again when the rows of X
+      // satisfy p, and when X is the union of two filters that
+      // FILTER_SPLIT_CLOSED made of the same (or p c) before
+      if (comps[j].getKind() == Kind::BAG_SETOF)
+      {
+        Node moved = d_nm->mkNode(
+            Kind::BAG_SETOF,
+            d_nm->mkNode(Kind::BAG_FILTER, mkLambda(uj, cj), comps[j][0]));
+        if (sameOriginalForm(d_rewriter->rewrite(moved), comps[j]))
+        {
+          continue;
+        }
+      }
       // nor one the rows of the product satisfy anyway, which would go again
       if (dropKnownMemberships(c2, r, n[1]).isConst())
       {

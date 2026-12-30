@@ -11637,7 +11637,7 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
   for (const Node& c : comps)
   {
     TypeNode t = c.getType().getBagElementType();
-    if (!t.isTuple())
+    if (!t.isTuple() || t.getTupleLength() == 0)
     {
       return BagsRewriteResponse(n, Rewrite::NONE);
     }
@@ -11700,54 +11700,11 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
       global.insert(creads[k].begin(), creads[k].end());
     }
   }
-  std::vector<bool> keep(comps.size(), false);
+  // sources[c] is component c after its own conjuncts, over its own rows
+  std::vector<Node> sources;
   for (size_t c = 0; c < comps.size(); c++)
   {
-    bool all = true;
-    for (size_t k = 0; k < widths[c]; k++)
-    {
-      all = all && global.count(starts[c] + k) > 0;
-    }
-    bool keyRead = false;
-    for (const std::set<uint32_t>& K : keysOf(comps[c]))
-    {
-      bool covered = true;
-      for (uint32_t k : K)
-      {
-        covered = covered && global.count(starts[c] + k) > 0;
-      }
-      keyRead = keyRead || covered;
-    }
-    keep[c] = (all || keyRead) && isSet(comps[c]);
-  }
-  // a kept component's own conjuncts stay above, and so do the columns they
-  // read
-  for (size_t k = 0; k < conjuncts.size(); k++)
-  {
-    if (owner[k] >= 0 && keep[owner[k]])
-    {
-      global.insert(creads[k].begin(), creads[k].end());
-    }
-  }
-  bool changed = false;
-  std::vector<Node> newComps;
-  std::map<uint32_t, uint32_t> moved;
-  size_t newAt = 0;
-  for (size_t c = 0; c < comps.size(); c++)
-  {
-    if (keep[c])
-    {
-      newComps.push_back(comps[c]);
-      for (size_t k = 0; k < widths[c]; k++)
-      {
-        moved[starts[c] + k] = newAt + k;
-      }
-      newAt += widths[c];
-      continue;
-    }
-    TypeNode t = comps[c].getType().getBagElementType();
-    Node v = rowVariable(t);
-    // the component's own conjuncts, over its own rows
+    Node v = rowVariable(comps[c].getType().getBagElementType());
     std::vector<Node> local;
     for (size_t k = 0; k < conjuncts.size(); k++)
     {
@@ -11776,26 +11733,68 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
       Node body = local.size() == 1 ? local[0] : d_nm->mkNode(Kind::AND, local);
       source = d_nm->mkNode(Kind::BAG_FILTER, mkLambda(v, body), source);
     }
-    std::vector<uint32_t> cols;
+    sources.push_back(source);
+  }
+  // A component stays when its rows projected onto the columns read are a set
+  // without a bag.setof: the rewriter would take that bag.setof away again
+  // (SETOF_OF_SET), lift the projection and the component's own conjuncts back
+  // above the product (PRODUCT_MAP_LEFT, PRODUCT_FILTER_LEFT), and go round.
+  // For instance, each of these stays under a product:
+  //   (bag.difference_remove (bag.setof Y) Z), of one column, also when only
+  //     its own conjunct (> ((_ tuple.select 0) t) 5) reads that column;
+  //   an aggregate of which only the group column, a key, is read.
+  std::vector<bool> keep(comps.size(), false);
+  for (size_t c = 0; c < comps.size(); c++)
+  {
+    bool all = true;
+    bool unread = true;
     for (size_t k = 0; k < widths[c]; k++)
     {
-      if (global.count(starts[c] + k))
+      bool read = global.count(starts[c] + k) > 0;
+      all = all && read;
+      unread = unread && !read;
+    }
+    if (unread)
+    {
+      // nothing reads it: whether it has a row that passes is all it says, and
+      // its column 0 stands for that
+      global.insert(starts[c]);
+      all = widths[c] == 1;
+    }
+    bool keyRead = false;
+    // the projection of a bag.setof is absorbed by the new bag.setof
+    // (SETOF_ABSORB), whatever its keys
+    if (comps[c].getKind() != Kind::BAG_SETOF)
+    {
+      for (const std::set<uint32_t>& K : rowKeys(sources[c]))
       {
-        cols.push_back(k);
+        bool covered = true;
+        for (uint32_t k : K)
+        {
+          covered = covered && global.count(starts[c] + k) > 0;
+        }
+        keyRead = keyRead || covered;
       }
     }
-    if (cols.empty())
+    keep[c] = keyRead || (all && isSet(comps[c]));
+  }
+  // a kept component's own conjuncts stay above, and so do the columns they
+  // read
+  for (size_t k = 0; k < conjuncts.size(); k++)
+  {
+    if (owner[k] >= 0 && keep[owner[k]])
     {
-      // nothing reads it: whether it has a row that passes is all it says
-      cols.push_back(0);
+      global.insert(creads[k].begin(), creads[k].end());
     }
-    if (local.empty() && cols.size() == widths[c] && isSet(comps[c]))
+  }
+  bool changed = false;
+  std::vector<Node> newComps;
+  std::map<uint32_t, uint32_t> moved;
+  size_t newAt = 0;
+  for (size_t c = 0; c < comps.size(); c++)
+  {
+    if (keep[c])
     {
-      // (bag.setof (bag.map pi C)) with pi keeping every column is C, a set:
-      // the replacement would be undone (MAP_IDENTITY, SETOF_SETOF) and the
-      // rewriter would go round. For instance C of one column that nothing
-      // reads: (bag.setof (bag.map (lambda ((t (Tuple Int)))
-      //   (tuple ((_ tuple.select 0) t))) C)) is C.
       newComps.push_back(comps[c]);
       for (size_t k = 0; k < widths[c]; k++)
       {
@@ -11803,6 +11802,16 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
       }
       newAt += widths[c];
       continue;
+    }
+    TypeNode t = comps[c].getType().getBagElementType();
+    Node v = rowVariable(t);
+    std::vector<uint32_t> cols;
+    for (size_t k = 0; k < widths[c]; k++)
+    {
+      if (global.count(starts[c] + k))
+      {
+        cols.push_back(k);
+      }
     }
     changed = true;
     std::vector<Node> sel;
@@ -11816,8 +11825,8 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
     Node pi = mkLambda(v,
                        datatypes::TupleUtils::constructTupleFromElements(
                            pt, sel, 0, sel.size() - 1));
-    newComps.push_back(
-        d_nm->mkNode(Kind::BAG_SETOF, d_nm->mkNode(Kind::BAG_MAP, pi, source)));
+    newComps.push_back(d_nm->mkNode(
+        Kind::BAG_SETOF, d_nm->mkNode(Kind::BAG_MAP, pi, sources[c])));
     for (size_t q = 0; q < cols.size(); q++)
     {
       moved[starts[c] + cols[q]] = newAt + q;

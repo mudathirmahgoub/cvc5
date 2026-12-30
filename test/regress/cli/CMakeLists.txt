@@ -3108,6 +3108,8 @@ set(regress_1_tests
   regress1/bags/rewriter/filter_sort_conjuncts.smt2
   regress1/bags/rewriter/fold_tuple.smt2
   regress1/bags/rewriter/intersection_share_membership.smt2
+  regress1/bags/rewriter/intersection_share_purified.smt2
+  regress1/bags/rewriter/intersection_share_purified_row.smt2
   regress1/bags/rewriter/intersection_sort.smt2
   regress1/bags/rewriter/join_transitive_implied_component.smt2
   regress1/bags/rewriter/join_transitive_implied_constant.smt2
@@ -3116,6 +3118,7 @@ set(regress_1_tests
   regress1/bags/rewriter/join_transitive_implied_product.smt2
   regress1/bags/rewriter/join_transitive_not_null.smt2
   regress1/bags/rewriter/join_transitive_own_condition.smt2
+  regress1/bags/rewriter/join_transitive_purified.smt2
   regress1/bags/rewriter/map_empty_disequality.smt2
   regress1/bags/rewriter/map_equal_columns.smt2
   regress1/bags/rewriter/map_filter_nullable.smt2

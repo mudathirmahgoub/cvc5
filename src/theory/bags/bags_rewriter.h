@@ -791,6 +791,21 @@ class BagsRewriter : public TheoryRewriter
                          const Node& w,
                          std::set<Node>& out) const;
   /**
+   * n, a term in rewritten form, with each purification skolem replaced by the
+   * term it stands for, and rewritten again. Preprocessing puts skolems in
+   * place of ite terms (see RemoveTermFormulas) and of the ground terms of some
+   * lambdas but not others (see LambdaLift::ppRewrite), as in
+   *   (bag x (ite (> x 5) 2 0)) ---> (bag x k).
+   * A rule that copies a condition such as (> x 5) from one bag to another has
+   * to compare original forms, to see that it is there already. Otherwise it
+   * adds the condition again,
+   *   (bag x k) ---> (bag x (ite (> x 5) k 0)),
+   * preprocessing puts a skolem there again, and so on without end.
+   */
+  Node originalForm(const Node& n) const;
+  /** Whether a and b, two terms in rewritten form, have one original form. */
+  bool sameOriginalForm(const Node& a, const Node& b) const;
+  /**
    * Whether every element w of A satisfies c because c says that w is in a bag
    * M that A is part of (see isPartOf). For X : (Bag (Tuple Int)), true for
    *   A = (bag.setof (bag.filter p X)) and c = (>= (bag.count w X) 1)

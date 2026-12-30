@@ -23,6 +23,7 @@
 #include "expr/dtype_cons.h"
 #include "expr/emptybag.h"
 #include "expr/node_algorithm.h"
+#include "expr/skolem_manager.h"
 #include "theory/bags/bag_reduction.h"
 #include "theory/bags/bags_utils.h"
 #include "theory/datatypes/project_op.h"
@@ -1160,6 +1161,16 @@ BagsRewriteResponse BagsRewriter::rewriteIntersectionMin(const TNode& n) const
       Node q = toB.size() == 1 ? toB[0] : d_nm->mkNode(Kind::AND, toB);
       b = d_rewriter->rewrite(
           d_nm->mkNode(Kind::BAG_FILTER, mkLambda(w, q), b));
+    }
+    // a side stays when it only got back what a skolem in it stands for (see
+    // originalForm)
+    if (a != n[0] && sameOriginalForm(a, n[0]))
+    {
+      a = n[0];
+    }
+    if (b != n[1] && sameOriginalForm(b, n[1]))
+    {
+      b = n[1];
     }
     if (a != n[0] || b != n[1])
     {
@@ -3396,9 +3407,15 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
   {
     return BagsRewriteResponse(n, Rewrite::NONE);
   }
-  std::set<Node> present(conjuncts.begin(), conjuncts.end());
-  // the element conditions of each component alone, rewritten, over its row
-  // variable (see rowVariable)
+  // the conjuncts of P, and below the element conditions of each component
+  // alone, rewritten, over its row variable (see rowVariable). Both are in
+  // original form: a term of the one may be a skolem in the other (see
+  // originalForm)
+  std::set<Node> present;
+  for (const Node& c : conjuncts)
+  {
+    present.insert(originalForm(c));
+  }
   std::vector<std::set<Node>> own(comps.size());
   for (size_t j = 0; j < comps.size(); j++)
   {
@@ -3407,7 +3424,7 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
         comps[j], rowVariable(comps[j].getType().getBagElementType()), conds);
     for (const Node& c : conds)
     {
-      own[j].insert(d_rewriter->rewrite(c));
+      own[j].insert(originalForm(d_rewriter->rewrite(c)));
     }
   }
   std::vector<Node> added;
@@ -3482,7 +3499,8 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
       Node fromCol = datatypes::TupleUtils::nthElementOfTuple(u, k);
       Node toCol = datatypes::TupleUtils::nthElementOfTuple(r, first);
       Node c2 = d_rewriter->rewrite(c.substitute(TNode(fromCol), TNode(toCol)));
-      if (occursFree(c2, u) || present.count(c2) || c2.isConst())
+      Node c2o = originalForm(c2);
+      if (occursFree(c2, u) || present.count(c2o) || c2.isConst())
       {
         continue;
       }
@@ -3496,10 +3514,10 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
       // (FILTER_INTO_SETOF), it would merge with its own (FILTER_FILTER) and
       // this filter would come back
       Node uj = rowVariable(comps[j].getType().getBagElementType());
-      Node cj = d_rewriter->rewrite(
+      Node cj = originalForm(d_rewriter->rewrite(
           c.substitute(TNode(fromCol),
                        TNode(datatypes::TupleUtils::nthElementOfTuple(
-                           uj, first - starts[j]))));
+                           uj, first - starts[j])))));
       if (own[j].count(cj)
           || impliedByConjuncts(cj, {own[j].begin(), own[j].end()}))
       {
@@ -3520,13 +3538,11 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
       // nor one that the other conjuncts imply, which the rules above would
       // drop again: (nullable.is_some ((_ tuple.select 0) t)) next to
       // (= ((_ tuple.select 0) t) (nullable.some 1)), see impliedByConjuncts
-      std::vector<Node> others = conjuncts;
-      others.insert(others.end(), added.begin(), added.end());
-      if (impliedByConjuncts(c2, others))
+      if (impliedByConjuncts(c2o, {present.begin(), present.end()}))
       {
         continue;
       }
-      present.insert(c2);
+      present.insert(c2o);
       added.push_back(c2);
     }
   }
@@ -3838,6 +3854,21 @@ void BagsRewriter::elementConditions(const Node& A,
     }
     default: return;
   }
+}
+
+Node BagsRewriter::originalForm(const Node& n) const
+{
+  Node o = SkolemManager::getOriginalForm(n);
+  // the rewriter orders the arguments of some terms by their node ids, which
+  // differ between a skolem and the term it stands for
+  return o == n ? n : d_rewriter->rewrite(o);
+}
+
+bool BagsRewriter::sameOriginalForm(const Node& a, const Node& b) const
+{
+  Node oa = originalForm(a);
+  Node ob = originalForm(b);
+  return oa == ob;
 }
 
 bool BagsRewriter::impliesMembership(const Node& A,

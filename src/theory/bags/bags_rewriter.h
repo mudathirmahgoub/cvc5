@@ -12,6 +12,7 @@
 
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "cvc5_private.h"
 
@@ -1119,6 +1120,10 @@ class BagsRewriter : public TheoryRewriter
   mutable std::unordered_map<Node, Node> d_alphaKeys;
   /** The term that the rules are applied to, null outside of the rewriter. */
   Node d_current;
+  /** The variables free in d_outerOf, see isOuterVariable */
+  mutable std::unordered_set<Node> d_outer;
+  /** The term that d_outer was computed for */
+  mutable Node d_outerOf;
   /** cache of nonNullColumns, cleared when a not-null fact is recorded */
   mutable std::unordered_map<Node, std::set<uint32_t>> d_nonNull;
   /**
@@ -1148,7 +1153,15 @@ class BagsRewriter : public TheoryRewriter
    * when the substitution would capture a variable.
    */
   Node applyFunction(const Node& f, const Node& x) const;
-  /** f as a lambda when it is a function array constant, else f */
+  /**
+   * f as a lambda when it is a function array constant, else f. A variable of f
+   * that a lambda around the current term binds too is renamed. In the body of
+   * (lambda ((s Int)) ..), FILTER_MAP reads the map of
+   *   (bag.filter (lambda ((t Int)) (> t s))
+   *               (bag.map (lambda ((s Int)) (+ s 1)) X))
+   * as (lambda ((u Int)) (+ u 1)), and filters X by (> (+ u 1) s). With the
+   * map's own s this would be (> (+ s 1) s), true for every row.
+   */
   Node asLambda(const Node& f) const;
   /** whether v occurs free in n */
   bool occursFree(const Node& n, const Node& v) const;
@@ -1173,6 +1186,32 @@ class BagsRewriter : public TheoryRewriter
   Node unusedVariable(const char* role,
                       const std::string& prefix,
                       TypeNode type) const;
+  /**
+   * Whether a lambda around the term that the rules are applied to binds v,
+   * that is, whether v is free in that term.
+   */
+  bool isOuterVariable(const Node& v) const;
+  /**
+   * n with new names for the variables in vars that a lambda or another binder
+   * in n, n included, binds. For vars = {t} and a new variable u,
+   *   (bag.filter (lambda ((t Int)) (> t 3)) X)
+   * becomes
+   *   (bag.filter (lambda ((u Int)) (> u 3)) X).
+   */
+  Node renameBinders(Node n, const std::unordered_set<Node>& vars) const;
+  /**
+   * n with from[i] replaced by to[i], and n itself when it has none of them.
+   * No lambda in n captures a variable of to[i]. With s replaced by w,
+   *   (bag.filter (lambda ((w Int)) (> w s)) X)
+   * becomes, for a new variable u,
+   *   (bag.filter (lambda ((u Int)) (> u w)) X),
+   * where Node::substitute gives (> w w), a condition on one element.
+   */
+  Node replace(const Node& n,
+               const std::vector<Node>& from,
+               const std::vector<Node>& to) const;
+  /** n with from replaced by to, likewise */
+  Node replace(const Node& n, const Node& from, const Node& to) const;
   /** Whether a closure in body binds var */
   bool bindsVariable(const Node& body, const Node& var) const;
   /** The lambda of the variable var with the body body */

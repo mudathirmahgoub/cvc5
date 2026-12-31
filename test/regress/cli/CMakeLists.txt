@@ -3105,10 +3105,13 @@ set(regress_1_tests
   regress1/bags/rewriter/count_declared_table.smt2
   regress1/bags/rewriter/count_map_filter_implied_equation.smt2
   regress1/bags/rewriter/count_map_filter_keys_join.smt2
+  regress1/bags/rewriter/count_map_filter_outer_row.smt2
+  regress1/bags/rewriter/count_map_filter_outer_row_unsat.smt2
   regress1/bags/rewriter/eager_aggr_int_join_key.smt2
   regress1/bags/rewriter/eq_empty_arg_learned.smt2
   regress1/bags/rewriter/filter_aggregate_enclosing_row.smt2
   regress1/bags/rewriter/filter_count_positive.smt2
+  regress1/bags/rewriter/filter_map_outer_row.smt2
   regress1/bags/rewriter/filter_sort_conjuncts.smt2
   regress1/bags/rewriter/fold_tuple.smt2
   regress1/bags/rewriter/intersection_share_aggregate.smt2
@@ -3145,6 +3148,7 @@ set(regress_1_tests
   regress1/bags/rewriter/map_equal_columns.smt2
   regress1/bags/rewriter/map_filter_nullable.smt2
   regress1/bags/rewriter/map_identity.smt2
+  regress1/bags/rewriter/map_map_outer_row.smt2
   regress1/bags/rewriter/product_assoc.smt2
   regress1/bags/rewriter/purify_before_lambda_lift.smt2
   regress1/bags/rewriter/semi_to_intersection_implied.smt2

@@ -1078,6 +1078,8 @@ class BagsRewriter : public TheoryRewriter
                      size_t depth) const;
   /** the alpha keys computed so far */
   mutable std::unordered_map<Node, Node> d_alphaKeys;
+  /** The term that the rules are applied to, null outside of the rewriter. */
+  Node d_current;
   /** cache of nonNullColumns, cleared when a not-null fact is recorded */
   mutable std::unordered_map<Node, std::set<uint32_t>> d_nonNull;
   /**
@@ -1111,8 +1113,27 @@ class BagsRewriter : public TheoryRewriter
   Node asLambda(const Node& f) const;
   /** whether v occurs free in n */
   bool occursFree(const Node& n, const Node& v) const;
-  /** The one bound row variable of a tuple type, row_N */
+  /**
+   * The bound row variable of a tuple type, row_N, or the first of row_N_1,
+   * row_N_2, .. when row_N is in use, see unusedVariable.
+   */
   Node rowVariable(TypeNode tupleType) const;
+  /**
+   * The first variable of a role and a type that is not free in the term that
+   * the rules are applied to: a free one is the row of a lambda around that
+   * term, and a lambda over the same variable would confuse its rows with that
+   * row. In the body of
+   *   (lambda ((row_N (Tuple Int Int)))
+   *     (= (bag.filter (lambda ((s (Tuple Int Int)))
+   *                      (> ((_ tuple.select 0) s) ((_ tuple.select 1) row_N)))
+   *                    Y)
+   *        (as bag.empty (Bag (Tuple Int Int)))))
+   * the rules call a row of Y row_N_1. With row_N, the condition on the rows of
+   * Y would be (> ((_ tuple.select 0) row_N) ((_ tuple.select 1) row_N)).
+   */
+  Node unusedVariable(const char* role,
+                      const std::string& prefix,
+                      TypeNode type) const;
   /** Whether a closure in body binds var */
   bool bindsVariable(const Node& body, const Node& var) const;
   /** The lambda of the variable var with the body body */

@@ -213,6 +213,10 @@ BagsRewriter::BagsRewriter(NodeManager* nm,
 RewriteResponse BagsRewriter::postRewrite(TNode n)
 {
   BagsRewriteResponse response;
+  // restored below: a rule may call the rewriter, and so this function, on
+  // other terms
+  Node outer = d_current;
+  d_current = n;
   if (n.isConst())
   {
     // no need to rewrite n if it is already in a normal form
@@ -263,6 +267,7 @@ RewriteResponse BagsRewriter::postRewrite(TNode n)
       default: response = BagsRewriteResponse(n, Rewrite::NONE); break;
     }
   }
+  d_current = outer;
 
   Trace("bags-rewrite") << "postRewrite " << n << " to " << response.d_node
                         << " by " << response.d_rewrite << "." << std::endl;
@@ -291,6 +296,8 @@ RewriteResponse BagsRewriter::postRewrite(TNode n)
 RewriteResponse BagsRewriter::preRewrite(TNode n)
 {
   BagsRewriteResponse response;
+  Node outer = d_current;
+  d_current = n;
   Kind k = n.getKind();
   switch (k)
   {
@@ -301,6 +308,7 @@ RewriteResponse BagsRewriter::preRewrite(TNode n)
     case Kind::BAG_FILTER: response = rewriteFilterCountPositive(n); break;
     default: response = BagsRewriteResponse(n, Rewrite::NONE);
   }
+  d_current = outer;
 
   Trace("bags-rewrite") << "preRewrite " << n << " to " << response.d_node
                         << " by " << response.d_rewrite << "." << std::endl;
@@ -6664,19 +6672,33 @@ BagsRewriteResponse BagsRewriter::rewriteProductSwap(const TNode& n) const
 // when they build a lambda over the rows of a bag. There is one such
 // variable per sort: every call with (Tuple Int Int) returns the same
 // variable row_N : (Tuple Int Int), where N is the node id of the constant
-// (as bag.empty (Bag (Tuple Int Int))). So two lambdas that the rules build
-// for the same operation, as
+// (as bag.empty (Bag (Tuple Int Int))), unless a lambda around the term that
+// the rules are applied to binds row_N (see unusedVariable). So two lambdas
+// that the rules build for the same operation, as
 //   (lambda ((row_N (Tuple Int Int))) ((_ tuple.project 1 0) row_N))
 // for the same projection, are one node, and purification turns them into
 // one function symbol. Any sort works, not only a tuple sort (lambdaOf
 // passes the argument sort of any function).
 Node BagsRewriter::rowVariable(TypeNode tupleType) const
 {
-  // The empty bag of the row sort is a constant that only this sort has; the
-  // variable is cached on the role "row" and that key (see mkRewriterVar).
-  Node key = d_nm->mkConst(EmptyBag(d_nm->mkBagType(tupleType)));
-  return mkRewriterVar(
-      d_nm, "row", key, "row_" + std::to_string(key.getId()), tupleType);
+  return unusedVariable("row", "row_", tupleType);
+}
+
+Node BagsRewriter::unusedVariable(const char* role,
+                                  const std::string& prefix,
+                                  TypeNode type) const
+{
+  // The empty bag of the sort is a constant that only this sort has; the
+  // variable is cached on the role and that key (see mkRewriterVar).
+  Node key = d_nm->mkConst(EmptyBag(d_nm->mkBagType(type)));
+  std::string name = prefix + std::to_string(key.getId());
+  Node v = mkRewriterVar(d_nm, role, key, name, type);
+  for (size_t k = 1; !d_current.isNull() && occursFree(d_current, v); k++)
+  {
+    Node cache = d_nm->mkNode(Kind::SEXPR, key, d_nm->mkConstInt(Rational(k)));
+    v = mkRewriterVar(d_nm, role, cache, name + "_" + std::to_string(k), type);
+  }
+  return v;
 }
 
 // Whether some closure in body (a lambda, a quantifier, or any other binder,
@@ -7957,16 +7979,13 @@ BagsRewriteResponse BagsRewriter::postRewriteGroup(const TNode& n) const
 // variable per sort S of the accumulator, so that two steps built the same way
 // are one node. It is named accrow_N, N the id of the node
 // (as bag.empty (Bag S)) that it is cached on. Like rowVariable, it comes from
-// mkRewriterVar, here with the role "accumulator", which keeps it apart from
+// unusedVariable, here with the role "accumulator", which keeps it apart from
 // the row variable of the same sort: for S = (Tuple Int Int) the accumulator
 // is accrow_N and the row variable is row_N, with the same N, and they are
 // two variables, so a lambda can bind both.
 Node BagsRewriter::accumulatorVariable(TypeNode type) const
 {
-  // the key (as bag.empty (Bag S)) is a node that depends only on S
-  Node key = d_nm->mkConst(EmptyBag(d_nm->mkBagType(type)));
-  return mkRewriterVar(
-      d_nm, "accumulator", key, "accrow_" + std::to_string(key.getId()), type);
+  return unusedVariable("accumulator", "accrow_", type);
 }
 
 // The alpha key of the lambda f: a node that is the same for two lambdas that

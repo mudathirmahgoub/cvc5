@@ -3109,6 +3109,8 @@ set(regress_1_tests
   regress1/bags/rewriter/filter_sort_conjuncts.smt2
   regress1/bags/rewriter/fold_tuple.smt2
   regress1/bags/rewriter/intersection_share_membership.smt2
+  regress1/bags/rewriter/intersection_share_outer_row.smt2
+  regress1/bags/rewriter/intersection_share_outer_row_count.smt2
   regress1/bags/rewriter/intersection_share_purified.smt2
   regress1/bags/rewriter/intersection_share_purified_row.smt2
   regress1/bags/rewriter/intersection_sort.smt2

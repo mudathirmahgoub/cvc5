@@ -1069,7 +1069,8 @@ enum class Rewrite : uint32_t
    *                       X)))
    *
    * Here e stands for the term of the enclosing row, as in SQL's correlated
-   * subquery WHERE c1 = outer.c.
+   * subquery WHERE c1 = outer.c. The equation stays when the filter rules put
+   * it back, since the rows left satisfy it.
    */
   COUNT_MAP_FILTER_CORRELATED,
   /**

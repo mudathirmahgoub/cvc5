@@ -628,7 +628,7 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
         }
       }
       std::vector<Node> moved, rest;
-      std::vector<Node> extraS, extraE;
+      std::vector<Node> extraS, extraE, equations;
       for (const Node& c : conjuncts)
       {
         std::set<uint32_t> positions;
@@ -661,6 +661,7 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
             {
               extraS.push_back(c[sd]);
               extraE.push_back(c[1 - sd]);
+              equations.push_back(c);
               extended = true;
             }
           }
@@ -691,8 +692,6 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
           types.push_back(extraS[k].getType());
           probe.push_back(extraE[k]);
         }
-        rest.insert(rest.end(), moved.begin(), moved.end());
-        moved.clear();
         if (isTupleTerm(gBody) && !bindsVariable(g0[1], g0[0][0]))
         {
           TypeNode t = d_nm->mkTupleType(types);
@@ -707,15 +706,8 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
           std::vector<Node> inner;
           for (const Node& c : conjuncts)
           {
-            bool isExtra = false;
-            for (size_t k = 0; k < extraS.size(); k++)
-            {
-              isExtra = isExtra
-                        || (c.getKind() == Kind::EQUAL
-                            && ((c[0] == extraS[k] && c[1] == extraE[k])
-                                || (c[1] == extraS[k] && c[0] == extraE[k])));
-            }
-            if (!isExtra)
+            if (std::find(equations.begin(), equations.end(), c)
+                == equations.end())
             {
               inner.push_back(c);
             }
@@ -728,10 +720,20 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
           // X filtered by the other conjuncts
           Node filteredX =
               d_nm->mkNode(Kind::BAG_FILTER, mkLambda(sv, innerBody), X);
-          Node ret = d_nm->mkNode(
-              Kind::BAG_COUNT, e2, d_nm->mkNode(Kind::BAG_MAP, g2, filteredX));
-          return BagsRewriteResponse(ret, Rewrite::COUNT_MAP_FILTER_CORRELATED);
+          // Not when the filter's own rules bring the equations back, as
+          // FILTER_JOIN_TRANSITIVE does when a component of a join X has them
+          // too: the two rules would undo each other forever.
+          if (d_rewriter == nullptr
+              || !sameOriginalForm(d_rewriter->rewrite(filteredX), n[1][1]))
+          {
+            Node ret = d_nm->mkNode(Kind::BAG_COUNT,
+                                    e2,
+                                    d_nm->mkNode(Kind::BAG_MAP, g2, filteredX));
+            return BagsRewriteResponse(ret,
+                                       Rewrite::COUNT_MAP_FILTER_CORRELATED);
+          }
         }
+        rest.insert(rest.end(), equations.begin(), equations.end());
       }
       if (!moved.empty())
       {

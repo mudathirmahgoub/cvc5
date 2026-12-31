@@ -3101,6 +3101,7 @@ set(regress_1_tests
   regress1/bags/rewriter/canonical_variable.smt2
   regress1/bags/rewriter/canonical_variable_shadow.smt2
   regress1/bags/rewriter/count_declared_table.smt2
+  regress1/bags/rewriter/count_map_filter_implied_equation.smt2
   regress1/bags/rewriter/count_map_filter_keys_join.smt2
   regress1/bags/rewriter/eager_aggr_int_join_key.smt2
   regress1/bags/rewriter/eq_empty_arg_learned.smt2

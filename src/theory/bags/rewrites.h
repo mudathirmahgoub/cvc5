@@ -2117,7 +2117,8 @@ enum class Rewrite : uint32_t
   /**
    * The filters of the two sides of an intersection each get the conditions of
    * the other: a row in both satisfies both
-   * (see BagsRewriter::elementConditions).
+   * (see BagsRewriter::elementConditions). A side does not get a condition that
+   * would come back again and again (see BagsRewriter::addConditions).
    *
    * For X : (Bag (Tuple Int Int)) and Y : (Bag (Tuple Int Int)),
    *

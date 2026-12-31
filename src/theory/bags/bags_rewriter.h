@@ -806,17 +806,56 @@ class BagsRewriter : public TheoryRewriter
   /** Whether a and b, two terms in rewritten form, have one original form. */
   bool sameOriginalForm(const Node& a, const Node& b) const;
   /**
-   * Whether every element w of A satisfies c because c says that w is in a bag
-   * M that A is part of (see isPartOf). For X : (Bag (Tuple Int)), true for
-   *   A = (bag.setof (bag.filter p X)) and c = (>= (bag.count w X) 1)
+   * INTERSECTION_SHARE_CONDITIONS for one side: A filtered by the conditions of
+   * the elements w of B (see elementConditions) that A lacks, in original form
+   * (see originalForm). For A = X and
+   *   B = (bag.filter
+   *         (lambda ((t (Tuple Int))) (> ((_ tuple.select 0) t) 3)) Y)
+   * it is
+   *   (bag.filter (lambda ((t (Tuple Int))) (> ((_ tuple.select 0) t) 3)) X).
+   *
+   * A gets no condition that would come back as a new one again and again:
+   * - A membership in a bag whose tables A does not read is added once. A reads
+   *   them afterwards.
+   * - Another condition for which mayBecomeIntersection holds is left out.
+   * - The rest is added until it changes nothing (see settledForm). When that
+   *   takes more than s_maxRounds rounds, A gets none of it.
    */
-  bool impliesMembership(const Node& A, const Node& w, const Node& c) const;
+  Node addConditions(const Node& A, const Node& B) const;
+  /** addConditions adds conditions to a side in at most this many rounds. */
+  static constexpr size_t s_maxRounds = 3;
   /**
-   * Whether every element of A is an element of M, read off their structure:
-   * false means unknown. True for
-   *   A = (bag.map f (bag.filter p X)) and M = (bag.map f X)
+   * Whether SEMI_TO_INTERSECTION may turn a filter of A by c into an
+   * intersection, whose sides then share their conditions in turn. It takes a
+   * membership that reads all columns that a map reads. With w the row variable
+   * of A (see rowVariable), for
+   *   A = (bag.map
+   *         (lambda ((t (Tuple Int Int))) (tuple ((_ tuple.select 0) t))) X)
+   * true for (>= (bag.count (tuple ((_ tuple.select 0) w)) Y) 1), and false for
+   * its negation, and for the same condition when A is X.
    */
-  bool isPartOf(const Node& A, const Node& M) const;
+  bool mayBecomeIntersection(const Node& A, const Node& c) const;
+  /**
+   * Whether the condition c has a membership that reads all the given columns
+   * of the tuple v: for column 0, true for
+   *   (or (> a 5) (>= (bag.count (tuple ((_ tuple.select 0) v)) Y) 1))
+   */
+  bool hasMembership(const Node& c,
+                     const Node& v,
+                     const std::set<uint32_t>& columns) const;
+  /**
+   * A in the form in which addConditions compares it: its original form (see
+   * originalForm), with the emptiness tests that a predicate around it would
+   * have (see normalizeEmptiness), and with its tests merged (see mergeTests).
+   */
+  Node settledForm(const Node& A) const;
+  /**
+   * The bag n with nested tests merged, in one order. A filter of the bag
+   * (bag x 2) by p and q, given once more in the other order, is
+   *   (bag x (ite (and p q) (ite (and q p) 2 0) 0))
+   *   ---> (bag x (ite (and p q) 2 0))
+   */
+  Node mergeTests(const Node& n) const;
   /**
    * FILTER_KNOWN_MEMBERSHIP: body, the predicate of a filter over the rows t of
    * A, without the membership conjuncts that every row of A satisfies, or that

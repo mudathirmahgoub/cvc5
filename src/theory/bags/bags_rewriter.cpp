@@ -1133,53 +1133,8 @@ BagsRewriteResponse BagsRewriter::rewriteIntersectionMin(const TNode& n) const
     // B that is also in A does too, and the other way round: each side gets a
     // filter by the conditions of the other that it lacks, which the filter
     // rules merge, so that both sides have the same filters (see rewrites.h).
-    // Each new filter is rewritten here, to see whether anything changed. The
-    // membership in M is not given to a side that is part of M already:
-    // SEMI_TO_INTERSECTION turns that filter into an intersection with M, whose
-    // sides would share their conditions again, forever.
-    Node w = rowVariable(n.getType().getBagElementType());
-    std::set<Node> qa, qb;
-    elementConditions(n[0], w, qa);
-    elementConditions(n[1], w, qb);
-    std::vector<Node> toA, toB;
-    for (const Node& c : qb)
-    {
-      if (qa.count(c) == 0 && !impliesMembership(n[0], w, c))
-      {
-        toA.push_back(c);
-      }
-    }
-    for (const Node& c : qa)
-    {
-      if (qb.count(c) == 0 && !impliesMembership(n[1], w, c))
-      {
-        toB.push_back(c);
-      }
-    }
-    Node a = n[0];
-    Node b = n[1];
-    if (!toA.empty())
-    {
-      Node q = toA.size() == 1 ? toA[0] : d_nm->mkNode(Kind::AND, toA);
-      a = d_rewriter->rewrite(
-          d_nm->mkNode(Kind::BAG_FILTER, mkLambda(w, q), a));
-    }
-    if (!toB.empty())
-    {
-      Node q = toB.size() == 1 ? toB[0] : d_nm->mkNode(Kind::AND, toB);
-      b = d_rewriter->rewrite(
-          d_nm->mkNode(Kind::BAG_FILTER, mkLambda(w, q), b));
-    }
-    // a side stays when it only got back what a skolem in it stands for (see
-    // originalForm)
-    if (a != n[0] && sameOriginalForm(a, n[0]))
-    {
-      a = n[0];
-    }
-    if (b != n[1] && sameOriginalForm(b, n[1]))
-    {
-      b = n[1];
-    }
+    Node a = addConditions(n[0], n[1]);
+    Node b = addConditions(n[1], n[0]);
     if (a != n[0] || b != n[1])
     {
       Node ret = d_nm->mkNode(Kind::BAG_INTER_MIN, a, b);
@@ -3894,63 +3849,225 @@ bool BagsRewriter::sameOriginalForm(const Node& a, const Node& b) const
   return oa == ob;
 }
 
-bool BagsRewriter::impliesMembership(const Node& A,
-                                     const Node& w,
-                                     const Node& c) const
+bool BagsRewriter::mayBecomeIntersection(const Node& A, const Node& c) const
 {
-  // c is (>= (bag.count E M) 1)
-  if (c.getKind() != Kind::GEQ || !c[1].isConst()
-      || c[1].getConst<Rational>() != Rational(1)
-      || c[0].getKind() != Kind::BAG_COUNT)
+  // the bags that a filter of A by c is pushed into, with its condition there
+  std::vector<std::pair<Node, Node>> visit{{A, c}};
+  std::set<std::pair<Node, Node>> visited;
+  while (!visit.empty())
   {
-    return false;
-  }
-  // E is w, or the tuple of all its columns in order
-  Node E = c[0][0];
-  if (E != w)
-  {
-    if (!isTupleTerm(E) || E.getType() != w.getType())
+    auto [B, d] = visit.back();
+    visit.pop_back();
+    // only a membership, or an emptiness test that becomes one, makes one
+    if (!visited.emplace(B, d).second
+        || !expr::hasSubtermKinds({Kind::BAG_COUNT, Kind::BAG_FILTER}, d))
     {
-      return false;
+      continue;
     }
-    for (size_t k = 0, m = E.getNumChildren(); k < m; k++)
+    switch (B.getKind())
     {
-      if (E[k] != datatypes::TupleUtils::nthElementOfTuple(w, k))
+      case Kind::BAG_FILTER: visit.emplace_back(B[1], d); break;
+      case Kind::BAG_SETOF:
+      case Kind::BAG_DIFFERENCE_SUBTRACT:
+      case Kind::BAG_DIFFERENCE_REMOVE: visit.emplace_back(B[0], d); break;
+      case Kind::BAG_INTER_MIN:
+      case Kind::BAG_UNION_DISJOINT:
+      case Kind::BAG_UNION_MAX:
+        visit.emplace_back(B[0], d);
+        visit.emplace_back(B[1], d);
+        break;
+      case Kind::BAG_MAP:
       {
-        return false;
+        Node w = rowVariable(B.getType().getBagElementType());
+        Node v = rowVariable(B[1].getType().getBagElementType());
+        Node g = asLambda(B[0]);
+        if (g.getKind() != Kind::LAMBDA || bindsVariable(g[1], g[0][0])
+            || bindsVariable(d, v))
+        {
+          return true;
+        }
+        Node e = g[1].substitute(TNode(g[0][0]), TNode(v));
+        std::set<uint32_t> columns;
+        if (!readPositions(e, v, columns))
+        {
+          return true;
+        }
+        // d of the element that the map makes of v
+        Node dv = d_rewriter->rewrite(d.substitute(TNode(w), TNode(e)));
+        std::vector<Node> conjuncts{dv};
+        if (dv.getKind() == Kind::AND)
+        {
+          conjuncts.assign(dv.begin(), dv.end());
+        }
+        for (const Node& q : conjuncts)
+        {
+          // (not (>= (bag.count p M) 1)) stays a condition of the filter
+          if ((q.getKind() != Kind::NOT || q[0].getKind() != Kind::GEQ)
+              && hasMembership(q, v, columns))
+          {
+            return true;
+          }
+        }
+        visit.emplace_back(B[1], dv);
+        break;
       }
+      default: break;
     }
   }
-  return isPartOf(A, c[0][1]);
+  return false;
 }
 
-bool BagsRewriter::isPartOf(const Node& A, const Node& M) const
+bool BagsRewriter::hasMembership(const Node& c,
+                                 const Node& v,
+                                 const std::set<uint32_t>& columns) const
 {
-  if (A == M)
+  switch (c.getKind())
   {
-    return true;
-  }
-  // the elements of M are those of M[0], or those in both M[0] and M[1]
-  if (M.getKind() == Kind::BAG_SETOF)
-  {
-    return isPartOf(A, M[0]);
-  }
-  if (M.getKind() == Kind::BAG_INTER_MIN)
-  {
-    return isPartOf(A, M[0]) && isPartOf(A, M[1]);
-  }
-  switch (A.getKind())
-  {
-    case Kind::BAG_SETOF:
-    case Kind::BAG_DIFFERENCE_SUBTRACT:
-    case Kind::BAG_DIFFERENCE_REMOVE: return isPartOf(A[0], M);
-    case Kind::BAG_INTER_MIN: return isPartOf(A[0], M) || isPartOf(A[1], M);
-    case Kind::BAG_FILTER: return isPartOf(A[1], M);
-    case Kind::BAG_MAP:
-      return M.getKind() == Kind::BAG_MAP && A[0] == M[0]
-             && isPartOf(A[1], M[1]);
+    case Kind::GEQ:
+    {
+      std::set<uint32_t> probed;
+      return c[0].getKind() == Kind::BAG_COUNT
+             && (!readPositions(c[0][0], v, probed)
+                 || std::includes(probed.begin(),
+                                  probed.end(),
+                                  columns.begin(),
+                                  columns.end()));
+    }
+    case Kind::NOT:
+    case Kind::AND:
+    case Kind::OR:
+    case Kind::EQUAL:
+    case Kind::ITE:
+      return std::any_of(c.begin(), c.end(), [&](const Node& d) {
+        return hasMembership(d, v, columns);
+      });
     default: return false;
   }
+}
+
+Node BagsRewriter::mergeTests(const Node& n) const
+{
+  // the result for each subterm, so that a shared one is visited once
+  std::unordered_map<Node, Node> merged;
+  std::function<Node(const Node&)> merge = [&](const Node& m) -> Node {
+    bool isTest = m.getKind() == Kind::ITE;
+    if (!isTest && (!m.getType().isBag() || m.getNumChildren() == 0))
+    {
+      return m;
+    }
+    auto it = merged.find(m);
+    if (it != merged.end())
+    {
+      return it->second;
+    }
+    std::vector<Node> children;
+    if (isTest)
+    {
+      std::set<Node> tests;
+      Node then = m;
+      while (then.getKind() == Kind::ITE && then[2] == m[2])
+      {
+        if (then[0].getKind() == Kind::AND)
+        {
+          tests.insert(then[0].begin(), then[0].end());
+        }
+        else
+        {
+          tests.insert(then[0]);
+        }
+        then = then[1];
+      }
+      children.push_back(
+          d_nm->mkAnd(std::vector<Node>(tests.begin(), tests.end())));
+      children.push_back(merge(then));
+      children.push_back(merge(m[2]));
+    }
+    else
+    {
+      if (m.getMetaKind() == kind::metakind::PARAMETERIZED)
+      {
+        children.push_back(m.getOperator());
+      }
+      for (const Node& child : m)
+      {
+        children.push_back(merge(child));
+      }
+    }
+    Node ret = d_nm->mkNode(m.getKind(), children);
+    merged[m] = ret;
+    return ret;
+  };
+  return merge(n);
+}
+
+Node BagsRewriter::settledForm(const Node& A) const
+{
+  Node n = d_rewriter->rewrite(normalizeEmptiness(originalForm(A)));
+  return expr::hasSubtermKind(Kind::ITE, n) ? mergeTests(n) : n;
+}
+
+Node BagsRewriter::addConditions(const Node& A, const Node& B) const
+{
+  Node w = rowVariable(A.getType().getBagElementType());
+  // the conditions of the elements w of C, in original form (see originalForm)
+  auto conditions = [&](const Node& C) {
+    std::set<Node> cs, ret;
+    elementConditions(C, w, cs);
+    for (const Node& c : cs)
+    {
+      ret.insert(originalForm(d_rewriter->rewrite(c)));
+    }
+    return ret;
+  };
+  auto filter = [&](const Node& C, const std::vector<Node>& cs) {
+    Node p = mkLambda(w, d_nm->mkAnd(cs));
+    return d_rewriter->rewrite(d_nm->mkNode(Kind::BAG_FILTER, p, C));
+  };
+  std::set<Node> own = conditions(A);
+  std::unordered_set<Node> symbols;
+  expr::getSymbols(originalForm(A), symbols);
+  std::vector<Node> missing, memberships;
+  for (const Node& c : conditions(B))
+  {
+    if (own.count(c) > 0)
+    {
+      continue;
+    }
+    // whether c reads a table, and whether it reads one that A reads
+    bool readsTable = false;
+    bool readsTableOfA = false;
+    std::unordered_set<Node> cs;
+    expr::getSymbols(c, cs);
+    for (const Node& s : cs)
+    {
+      bool isTable = s.getType().isBag();
+      readsTable = readsTable || isTable;
+      readsTableOfA = readsTableOfA || (isTable && symbols.count(s) > 0);
+    }
+    if (c.getKind() == Kind::GEQ && c[0].getKind() == Kind::BAG_COUNT
+        && readsTable && !readsTableOfA)
+    {
+      memberships.push_back(c);
+    }
+    else if (!mayBecomeIntersection(A, c))
+    {
+      missing.push_back(c);
+    }
+  }
+  // the filter by one condition can make another one show up in a new form, so
+  // that it takes several rounds until a filter changes nothing
+  Node ret = A;
+  bool isSettled = missing.empty();
+  for (size_t i = 0; i < s_maxRounds && !isSettled; i++)
+  {
+    Node next = filter(ret, missing);
+    Node before = settledForm(ret);
+    Node after = settledForm(next);
+    isSettled = before == after;
+    ret = isSettled ? ret : next;
+  }
+  ret = isSettled ? ret : A;
+  return memberships.empty() ? ret : filter(ret, memberships);
 }
 
 BagsRewriteResponse BagsRewriter::postRewriteAll(TNode n)

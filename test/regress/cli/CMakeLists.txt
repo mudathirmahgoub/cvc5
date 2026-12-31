@@ -3108,11 +3108,25 @@ set(regress_1_tests
   regress1/bags/rewriter/filter_count_positive.smt2
   regress1/bags/rewriter/filter_sort_conjuncts.smt2
   regress1/bags/rewriter/fold_tuple.smt2
+  regress1/bags/rewriter/intersection_share_aggregate.smt2
+  regress1/bags/rewriter/intersection_share_conflict.smt2
+  regress1/bags/rewriter/intersection_share_constant_bag.smt2
+  regress1/bags/rewriter/intersection_share_disjunction.smt2
+  regress1/bags/rewriter/intersection_share_emptiness.smt2
+  regress1/bags/rewriter/intersection_share_expanded_aggregate.smt2
+  regress1/bags/rewriter/intersection_share_join.smt2
   regress1/bags/rewriter/intersection_share_membership.smt2
+  regress1/bags/rewriter/intersection_share_one_column.smt2
   regress1/bags/rewriter/intersection_share_outer_row.smt2
   regress1/bags/rewriter/intersection_share_outer_row_count.smt2
+  regress1/bags/rewriter/intersection_share_product.smt2
   regress1/bags/rewriter/intersection_share_purified.smt2
+  regress1/bags/rewriter/intersection_share_purified_condition.smt2
   regress1/bags/rewriter/intersection_share_purified_row.smt2
+  regress1/bags/rewriter/intersection_share_rounds.smt2
+  regress1/bags/rewriter/intersection_share_semi_join.smt2
+  regress1/bags/rewriter/intersection_share_test_order.smt2
+  regress1/bags/rewriter/intersection_share_through_map.smt2
   regress1/bags/rewriter/intersection_sort.smt2
   regress1/bags/rewriter/join_transitive_implied_component.smt2
   regress1/bags/rewriter/join_transitive_implied_constant.smt2

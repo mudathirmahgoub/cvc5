@@ -611,6 +611,13 @@ void BagSolver::checkGroup(Node n)
   const set<Node>& elementsA = d_state.getElements(n[0]);
   std::shared_ptr<context::CDHashSet<Node>> skolems =
       d_state.getPartElementSkolems(n);
+  if (skolems == nullptr)
+  {
+    // a lemma sent in this round has added n, after the group terms were
+    // collected
+    d_state.registerGroupTerm(n);
+    skolems = d_state.getPartElementSkolems(n);
+  }
   for (const Node& a : elementsA)
   {
     if (skolems->contains(a))

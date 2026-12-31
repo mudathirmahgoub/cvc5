@@ -5398,7 +5398,9 @@ Node BagsRewriter::eagerAggregation(const Node& f,
     {
       B = B.getKind() == Kind::BAG_SETOF ? B[0] : B[1];
     }
-    return B.getKind() == Kind::TABLE_AGGREGATE;
+    // an aggregate, or the groups of one that TheoryBags::ppRewrite expanded
+    return B.getKind() == Kind::TABLE_AGGREGATE
+           || B.getKind() == Kind::TABLE_GROUP;
   };
   if (P.getKind() != Kind::LAMBDA || P[0].getNumChildren() != 1 || aggregated(X)
       || aggregated(Y) || !X.getType().getBagElementType().isTuple()

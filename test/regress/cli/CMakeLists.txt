@@ -3089,6 +3089,7 @@ set(regress_1_tests
   regress1/bags/rewriter/aggr_constant_columns.smt2
   regress1/bags/rewriter/aggr_filter_empty_ground.smt2
   regress1/bags/rewriter/aggr_group_keys.smt2
+  regress1/bags/rewriter/aggr_join_expanded.smt2
   regress1/bags/rewriter/aggr_join_merge_seeds.smt2
   regress1/bags/rewriter/aggr_join_sum_of_case.smt2
   regress1/bags/rewriter/aggr_join_sum_of_expression.smt2

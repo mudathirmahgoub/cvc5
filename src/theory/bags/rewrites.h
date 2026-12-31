@@ -1197,7 +1197,10 @@ enum class Rewrite : uint32_t
    *              X))
    *          (bag.setof M))
    *
-   * Also when the projected rows are a set without duplicate removal.
+   * Also when the projected rows are a set without duplicate removal. The
+   * filter keeps a membership that its other conditions imply, as x.a in M
+   * follows from y.a in M in a join with x.a = y.a: FILTER_JOIN_TRANSITIVE
+   * would put it back.
    */
   SEMI_TO_INTERSECTION,
   /**

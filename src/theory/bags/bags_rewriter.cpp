@@ -12570,6 +12570,17 @@ Node BagsRewriter::semiJoinToIntersection(const Node& n, bool underSetof) const
   {
     conjuncts.push_back(P[1]);
   }
+  // whether the rules for the filter bring conjunct k back when it is taken
+  // out, as FILTER_JOIN_TRANSITIVE does with (>= (bag.count (tuple a) M) 1)
+  // next to (= a b) and (>= (bag.count (tuple b) M) 1): the rule would go on
+  // forever
+  auto comesBack = [&](size_t k) {
+    std::vector<Node> others(conjuncts);
+    others.erase(others.begin() + k);
+    Node f = mkLambda(x, d_nm->mkAnd(others));
+    Node rest = d_nm->mkNode(Kind::BAG_FILTER, f, X);
+    return sameOriginalForm(d_rewriter->rewrite(rest), n[1]);
+  };
   // the membership whose probe is a projection of x covering g's columns
   Node M;
   std::vector<uint32_t> Jp;
@@ -12610,7 +12621,7 @@ Node BagsRewriter::semiJoinToIntersection(const Node& n, bool underSetof) const
     {
       covers = covers && std::find(cols.begin(), cols.end(), j) != cols.end();
     }
-    if (covers)
+    if (covers && !comesBack(k))
     {
       M = c[0][1];
       Jp = cols;

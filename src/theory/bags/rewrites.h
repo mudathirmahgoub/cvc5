@@ -466,7 +466,10 @@ enum class Rewrite : uint32_t
    *                                (> ((_ tuple.select 0) t) 3))
    *                              X)))
    *
-   * Column 0 is the group column, and column 1 a sum, which stays above.
+   * Column 0 is the group column, and column 1 a sum, which stays above. A
+   * conjunct that also reads an enclosing row of X's sort stays too: in SQL's
+   * (k, v) IN (SELECT k, MIN(v) FROM X GROUP BY k), for a row (k v) of X, it is
+   * part of what EQ_EMPTY_FILTER_DECORRELATE makes a membership.
    */
   FILTER_AGGREGATE,
   /**

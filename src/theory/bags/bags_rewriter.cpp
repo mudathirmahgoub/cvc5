@@ -7680,7 +7680,10 @@ BagsRewriteResponse BagsRewriter::rewriteFilterOfAggregate(const TNode& n) const
   // f copies a group column filters the groups by their keys, which is
   // filtering the rows of X by the same columns before grouping: every group is
   // kept or dropped whole (see rewrites.h). When no row of X passes the moved
-  // conjuncts, both sides are empty.
+  // conjuncts, both sides are empty. A conjunct that also reads an enclosing
+  // row of X's sort stays: a filter that looks for a row (k v) of X among the
+  // groups, by one equation for k and one for v, has to keep both to become a
+  // membership (see rewriteEmptyFilter).
   Node p = asLambda(n[0]);
   Node aggr = n[1];
   Node f = asLambda(aggr[0]);
@@ -7726,6 +7729,7 @@ BagsRewriteResponse BagsRewriter::rewriteFilterOfAggregate(const TNode& n) const
   {
     conjuncts.push_back(p[1]);
   }
+  TypeNode rowType = X.getType().getBagElementType();
   std::vector<Node> onKeys, rest;
   for (const Node& c : conjuncts)
   {
@@ -7734,6 +7738,15 @@ BagsRewriteResponse BagsRewriter::rewriteFilterOfAggregate(const TNode& n) const
     for (uint32_t pos : positions)
     {
       if (!copies.count(pos))
+      {
+        keysOnly = false;
+      }
+    }
+    std::unordered_set<Node> variables;
+    expr::getFreeVariables(c, variables);
+    for (const Node& v : variables)
+    {
+      if (v != r && v.getType() == rowType)
       {
         keysOnly = false;
       }
@@ -7747,7 +7760,6 @@ BagsRewriteResponse BagsRewriter::rewriteFilterOfAggregate(const TNode& n) const
   // the predicate on a row of X: the result row whose key positions are the
   // row's key columns and whose other positions are the initial values, which
   // the conjuncts do not read
-  TypeNode rowType = X.getType().getBagElementType();
   Node x = rowVariable(rowType);
   std::vector<Node> elems;
   for (size_t q = 0, m = f[1].getNumChildren(); q < m; q++)

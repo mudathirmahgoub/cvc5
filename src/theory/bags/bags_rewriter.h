@@ -701,6 +701,12 @@ class BagsRewriter : public TheoryRewriter
    */
   Node keyedAggregateRows(const Node& A) const;
   /**
+   * Whether B is a bag of one row, some number of times, or empty: (bag e k),
+   * (as bag.empty (Bag T)), and filters and ites of them, as
+   *   (ite c (bag (tuple 1) 1) (as bag.empty (Bag (Tuple Int)))).
+   */
+  static bool hasOneRow(const Node& B);
+  /**
    * AGGREGATE_SEMI_JOIN, SEMI_JOIN under an aggregate (see rewriteSemiJoin): a
    * join with a set B whose row the join fixes, which the aggregate reads only
    * through columns that the join equates to columns of the other factor, as a
@@ -816,6 +822,8 @@ class BagsRewriter : public TheoryRewriter
    *   (bag.filter (lambda ((t (Tuple Int))) (> ((_ tuple.select 0) t) 3)) X).
    *
    * A gets no condition that would come back as a new one again and again:
+   * - It gets none when hasConditionedRow holds of it, so that a bag of one row
+   *   gets conditions once.
    * - A membership in a bag whose tables A does not read is added once. A reads
    *   them afterwards.
    * - Another condition for which mayBecomeIntersection holds is left out.
@@ -823,6 +831,15 @@ class BagsRewriter : public TheoryRewriter
    *   takes more than s_maxRounds rounds, A gets none of it.
    */
   Node addConditions(const Node& A, const Node& B) const;
+  /**
+   * Whether a filter of A reaches a bag of one row whose count is not a
+   * constant. It may have a condition already, which it does not show. A filter
+   * of a bag of one row goes into the count (FILTER_BAG_MAKE):
+   *   (bag.filter (lambda ((t (Tuple Int))) (> ((_ tuple.select 0) t) 3))
+   *               (bag (tuple a) 1))
+   *   ---> (bag (tuple a) (ite (> a 3) 1 0)).
+   */
+  static bool hasConditionedRow(const Node& A);
   /** addConditions adds conditions to a side in at most this many rounds. */
   static constexpr size_t s_maxRounds = 3;
   /**
@@ -833,7 +850,11 @@ class BagsRewriter : public TheoryRewriter
    *   A = (bag.map
    *         (lambda ((t (Tuple Int Int))) (tuple ((_ tuple.select 0) t))) X)
    * true for (>= (bag.count (tuple ((_ tuple.select 0) w)) Y) 1), and false for
-   * its negation, and for the same condition when A is X.
+   * its negation, and for the same condition when A is X. Also true for a
+   * condition that is such a membership where no column of w is null, as
+   *   (>= (ite (nullable.is_some b) (bag.count (tuple b) Y) 0) 1)
+   * with b = ((_ tuple.select 0) w): another condition of the filter may say
+   * that b is not null.
    */
   bool mayBecomeIntersection(const Node& A, const Node& c) const;
   /**
@@ -871,7 +892,8 @@ class BagsRewriter : public TheoryRewriter
    *                   1)
    *               q)
    *
-   * the result is q: column 0 of t is column 0 of a row of X.
+   * the result is q: column 0 of t is column 0 of a row of X. The same holds
+   * with column 1 of t in place of column 0 when q equates the two.
    */
   Node dropKnownMemberships(const Node& body,
                             const Node& t,

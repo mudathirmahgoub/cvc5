@@ -3078,6 +3078,8 @@ set(regress_1_tests
   regress1/bags/rewriter/aggr_join_count_if_constant_unsat.smt2
   regress1/bags/rewriter/aggr_join_count_up_to.smt2
   regress1/bags/rewriter/aggr_join_merge_initial_key.smt2
+  regress1/bags/rewriter/aggr_join_of_sets.smt2
+  regress1/bags/rewriter/aggr_join_one_row.smt2
   regress1/bags/rewriter/aggr_join_sum_of_case_groups.smt2
   regress1/bags/rewriter/aggr_join_sum_of_case_groups_unsat.smt2
   regress1/bags/rewriter/aggr_keyed_product_tested.smt2
@@ -3132,12 +3134,16 @@ set(regress_1_tests
   regress1/bags/rewriter/intersection_share_aggregate.smt2
   regress1/bags/rewriter/intersection_share_conflict.smt2
   regress1/bags/rewriter/intersection_share_constant_bag.smt2
+  regress1/bags/rewriter/intersection_share_count.smt2
   regress1/bags/rewriter/intersection_share_disjunction.smt2
   regress1/bags/rewriter/intersection_share_emptiness.smt2
+  regress1/bags/rewriter/intersection_share_exists.smt2
   regress1/bags/rewriter/intersection_share_expanded_aggregate.smt2
   regress1/bags/rewriter/intersection_share_join.smt2
   regress1/bags/rewriter/intersection_share_membership.smt2
+  regress1/bags/rewriter/intersection_share_null_test.smt2
   regress1/bags/rewriter/intersection_share_one_column.smt2
+  regress1/bags/rewriter/intersection_share_one_row.smt2
   regress1/bags/rewriter/intersection_share_outer_row.smt2
   regress1/bags/rewriter/intersection_share_outer_row_count.smt2
   regress1/bags/rewriter/intersection_share_product.smt2
@@ -3157,14 +3163,17 @@ set(regress_1_tests
   regress1/bags/rewriter/join_transitive_implied_product.smt2
   regress1/bags/rewriter/join_transitive_not_null.smt2
   regress1/bags/rewriter/join_transitive_own_condition.smt2
+  regress1/bags/rewriter/join_transitive_own_row.smt2
   regress1/bags/rewriter/join_transitive_purified.smt2
   regress1/bags/rewriter/join_transitive_split_disjunction.smt2
+  regress1/bags/rewriter/join_transitive_wider_membership.smt2
   regress1/bags/rewriter/map_empty_disequality.smt2
   regress1/bags/rewriter/map_equal_columns.smt2
   regress1/bags/rewriter/map_filter_nullable.smt2
   regress1/bags/rewriter/map_identity.smt2
   regress1/bags/rewriter/map_map_outer_row.smt2
   regress1/bags/rewriter/product_assoc.smt2
+  regress1/bags/rewriter/product_swap_outer_row.smt2
   regress1/bags/rewriter/purify_before_lambda_lift.smt2
   regress1/bags/rewriter/semi_to_intersection_dropped_column.smt2
   regress1/bags/rewriter/semi_to_intersection_dropped_column_unsat.smt2

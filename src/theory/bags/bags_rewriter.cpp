@@ -3503,8 +3503,17 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
           continue;
         }
       }
-      // nor one the rows of the product satisfy anyway, which would go again
-      if (dropKnownMemberships(c2, r, n[1]).isConst())
+      // nor one that FILTER_KNOWN_MEMBERSHIP would drop again: one the rows of
+      // the product satisfy anyway, or one that another membership says. For a
+      // row (tuple a b), (tuple a) is in the column 0 of X when (tuple a b) is
+      // in X's columns 0 and 1
+      std::vector<Node> all = conjuncts;
+      all.insert(all.end(), added.begin(), added.end());
+      all.push_back(c2);
+      Node known = dropKnownMemberships(d_nm->mkNode(Kind::AND, all), r, n[1]);
+      if (known != c2
+          && (known.getKind() != Kind::AND
+              || std::find(known.begin(), known.end(), c2) == known.end()))
       {
         continue;
       }
@@ -3892,12 +3901,31 @@ bool BagsRewriter::mayBecomeIntersection(const Node& A, const Node& c) const
         {
           return true;
         }
-        // d of the element that the map makes of v
+        // d of the element that the map makes of v, and the same where no
+        // column of v is null, which another condition of the filter may say:
+        // that can turn an emptiness test or a count into a membership
         Node dv = d_rewriter->rewrite(replace(d, w, e));
-        std::vector<Node> conjuncts{dv};
-        if (dv.getKind() == Kind::AND)
+        std::set<uint32_t> nullable;
+        for (uint32_t k : columns)
         {
-          conjuncts.assign(dv.begin(), dv.end());
+          if (v.getType().getTupleTypes()[k].isNullable())
+          {
+            nullable.insert(k);
+          }
+        }
+        std::vector<Node> conjuncts;
+        Node known = d_rewriter->rewrite(assumeNonNull(dv, v, nullable));
+        known = d_rewriter->rewrite(normalizeEmptiness(known));
+        for (const Node& c : {dv, known})
+        {
+          if (c.getKind() == Kind::AND)
+          {
+            conjuncts.insert(conjuncts.end(), c.begin(), c.end());
+          }
+          else
+          {
+            conjuncts.push_back(c);
+          }
         }
         for (const Node& q : conjuncts)
         {
@@ -4006,8 +4034,31 @@ Node BagsRewriter::settledForm(const Node& A) const
   return expr::hasSubtermKind(Kind::ITE, n) ? mergeTests(n) : n;
 }
 
+bool BagsRewriter::hasConditionedRow(const Node& A)
+{
+  switch (A.getKind())
+  {
+    case Kind::BAG_MAKE: return !A[1].isConst();
+    case Kind::BAG_FILTER:
+    case Kind::BAG_MAP: return hasConditionedRow(A[1]);
+    case Kind::BAG_SETOF:
+    case Kind::BAG_DIFFERENCE_SUBTRACT:
+    case Kind::BAG_DIFFERENCE_REMOVE: return hasConditionedRow(A[0]);
+    case Kind::BAG_INTER_MIN:
+    case Kind::BAG_UNION_DISJOINT:
+    case Kind::BAG_UNION_MAX:
+      return hasConditionedRow(A[0]) || hasConditionedRow(A[1]);
+    case Kind::ITE: return hasConditionedRow(A[1]) || hasConditionedRow(A[2]);
+    default: return false;
+  }
+}
+
 Node BagsRewriter::addConditions(const Node& A, const Node& B) const
 {
+  if (hasConditionedRow(A))
+  {
+    return A;
+  }
   Node w = rowVariable(A.getType().getBagElementType());
   // the conditions of the elements w of C, in original form (see originalForm)
   auto conditions = [&](const Node& C) {
@@ -5722,15 +5773,21 @@ Node BagsRewriter::eagerAggregation(const Node& f,
   Node AX = inner(false, atX, sx);
   Node AY = inner(true, atY, sy);
   // a keyed inner aggregate is a map of its table, AGGREGATE_KEYED (see
-  // keyedAggregateRows): rows of the same columns
-  for (Node* side : {&AX, &AY})
+  // keyedAggregateRows): rows of the same columns. With both keyed there is
+  // nothing to group before the join, and the rules that move maps out of a
+  // join would give back f over J. For SQL's
+  //   SELECT x.k, y.c, COUNT(DISTINCT x.a) FROM X x JOIN Y y ON x.a = y.a
+  //   GROUP BY x.k, y.c
+  // X and Y are sets, and the inner group columns are all of theirs. Nor is
+  // there anything to group in a bag of one row
+  Node rowsX = keyedAggregateRows(AX);
+  Node rowsY = keyedAggregateRows(AY);
+  if ((!rowsX.isNull() || hasOneRow(X)) && (!rowsY.isNull() || hasOneRow(Y)))
   {
-    Node rows = keyedAggregateRows(*side);
-    if (!rows.isNull())
-    {
-      *side = rows;
-    }
+    return Node::null();
   }
+  AX = rowsX.isNull() ? AX : rowsX;
+  AY = rowsY.isNull() ? AY : rowsY;
   size_t wax = AX.getType().getBagElementType().getTupleLength();
   Node product = d_nm->mkNode(Kind::TABLE_PRODUCT, AX, AY);
   Node pr = rowVariable(product.getType().getBagElementType());
@@ -5881,6 +5938,18 @@ Node BagsRewriter::eagerAggregation(const Node& f,
   out.push_back(d_nm->mkNode(
       Kind::SEXPR, keyPos.empty() ? std::vector<Node>{d_zero} : keyPos));
   return d_nm->mkNode(Kind::SEXPR, out);
+}
+
+bool BagsRewriter::hasOneRow(const Node& B)
+{
+  switch (B.getKind())
+  {
+    case Kind::BAG_EMPTY:
+    case Kind::BAG_MAKE: return true;
+    case Kind::BAG_FILTER: return hasOneRow(B[1]);
+    case Kind::ITE: return hasOneRow(B[1]) && hasOneRow(B[2]);
+    default: return false;
+  }
 }
 
 BagsRewriteResponse BagsRewriter::rewriteAggregateOverJoin(const TNode& n) const
@@ -6691,10 +6760,16 @@ BagsRewriteResponse BagsRewriter::postRewriteProduct(const TNode& n) const
   // PRODUCT_SWAP: the factors of a right-nested product in one order,
   // (table.product A (table.product B C)) with B < A becomes a column
   // permutation of (table.product B (table.product A C)), see
-  // rewriteProductSwap
+  // rewriteProductSwap. The order is by node id. A factor that reads the row t
+  // of a lambda around the product gets another id when t is renamed, and the
+  // name of t depends on the order of the factors (see canonicalLambda), so the
+  // alpha key stands for such a factor
+  auto id = [&](const Node& F) {
+    return (expr::hasFreeVar(F) ? alphaKey(F) : F).getId();
+  };
   Node first = n[0];
   Node second = n[1].getKind() == Kind::TABLE_PRODUCT ? n[1][0] : n[1];
-  if (second < first && first.getKind() != Kind::TABLE_PRODUCT)
+  if (first.getKind() != Kind::TABLE_PRODUCT && id(second) < id(first))
   {
     return rewriteProductSwap(n);
   }
@@ -11661,6 +11736,11 @@ Node BagsRewriter::dropKnownMemberships(const Node& body,
   // go (see rewrites.h):
   // * (>= (bag.count (g c) (bag.map g X)) 1), where c is the part of t that a
   //   component X of A, or a filter over X, gives: c is a row of X;
+  // * (>= (bag.count c X) 1), the same without a map. c may have another
+  //   column of X that the conjuncts equate: next to (= ((_ tuple.select 0) t)
+  //   ((_ tuple.select 1) t)) every row t of X has (tuple
+  //   ((_ tuple.select 0) t) ((_ tuple.select 0) t)) in X. With a column of
+  //   another component, c says what the join with X does, which is kept;
   // * the same where the component is an aggregate over X, or a map of X, and
   //   g reads only its group columns: a group holds a row of X, which has
   //   those values;
@@ -11718,12 +11798,78 @@ Node BagsRewriter::dropKnownMemberships(const Node& body,
   {
     conjuncts.push_back(body);
   }
+  // the equations among the conjuncts, a union-find over their sides
+  std::map<Node, Node> rep;
+  std::function<Node(const Node&)> find = [&](const Node& e) {
+    auto it = rep.find(e);
+    return it == rep.end() ? e : find(it->second);
+  };
+  for (const Node& c : conjuncts)
+  {
+    if (c.getKind() == Kind::EQUAL && find(c[0]) != find(c[1]))
+    {
+      rep[find(c[0])] = find(c[1]);
+    }
+  }
+  // whether the probe E is the tuple row, which component c gives, or reads
+  // only columns of c and is row by the equations
+  auto isRow = [&](size_t c, const Node& row, const Node& E) {
+    std::set<uint32_t> pos;
+    if (row == E || !isTupleTerm(row) || !isTupleTerm(E)
+        || !readPositions(E, t, pos))
+    {
+      return row == E;
+    }
+    size_t end =
+        starts[c] + comps[c].getType().getBagElementType().getTupleLength();
+    bool same =
+        pos.empty() || (*pos.begin() >= starts[c] && *pos.rbegin() < end);
+    for (size_t i = 0; i < row.getNumChildren() && same; i++)
+    {
+      same = find(row[i]) == find(E[i]);
+    }
+    return same;
+  };
+  // the part of t that component c gives, when c is X or a filter over X, a
+  // row of X then, and null otherwise
+  auto rowOf = [&](size_t c, const Node& X) {
+    Node base = comps[c];
+    while (base.getKind() == Kind::BAG_FILTER)
+    {
+      base = base[1];
+    }
+    if (base != X)
+    {
+      return Node::null();
+    }
+    TypeNode xt = X.getType().getBagElementType();
+    size_t w = xt.getTupleLength();
+    std::vector<Node> cells;
+    for (size_t i = 0; i < w; i++)
+    {
+      cells.push_back(
+          datatypes::TupleUtils::nthElementOfTuple(t, starts[c] + i));
+    }
+    return datatypes::TupleUtils::constructTupleFromElements(
+        xt, cells, 0, w - 1);
+  };
   std::vector<bool> drop(conjuncts.size(), false);
   for (size_t k = 0; k < conjuncts.size(); k++)
   {
     Node E, g, X;
     if (!membership(conjuncts[k], E, g, X))
     {
+      // a row of X is in X
+      const Node& m = conjuncts[k];
+      for (size_t c = 0; c < comps.size() && !drop[k]; c++)
+      {
+        if (m.getKind() == Kind::GEQ && m[1] == d_one
+            && m[0].getKind() == Kind::BAG_COUNT)
+        {
+          Node row = rowOf(c, m[0][1]);
+          drop[k] = !row.isNull() && isRow(c, row, m[0][0]);
+        }
+      }
       continue;
     }
     // the group key of a component that is an aggregate over X, or a filter
@@ -11830,29 +11976,9 @@ Node BagsRewriter::dropKnownMemberships(const Node& body,
     // a row of a component that is X or a filter over X
     for (size_t c = 0; c < comps.size() && !drop[k]; c++)
     {
-      Node base = comps[c];
-      while (base.getKind() == Kind::BAG_FILTER)
-      {
-        base = base[1];
-      }
-      if (base != X)
-      {
-        continue;
-      }
-      size_t w = X.getType().getBagElementType().getTupleLength();
-      std::vector<Node> cells;
-      for (size_t i = 0; i < w; i++)
-      {
-        cells.push_back(
-            datatypes::TupleUtils::nthElementOfTuple(t, starts[c] + i));
-      }
-      Node view = datatypes::TupleUtils::constructTupleFromElements(
-          X.getType().getBagElementType(), cells, 0, w - 1);
-      Node applied = applyFunction(g, view);
-      if (!applied.isNull() && d_rewriter->rewrite(applied) == E)
-      {
-        drop[k] = true;
-      }
+      Node row = rowOf(c, X);
+      Node applied = row.isNull() ? row : applyFunction(g, row);
+      drop[k] = !applied.isNull() && isRow(c, d_rewriter->rewrite(applied), E);
     }
     if (drop[k])
     {

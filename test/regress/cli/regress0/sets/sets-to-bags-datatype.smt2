@@ -1,3 +1,4 @@
+; REQUIRES: unrestricted-mode
 ; COMMAND-LINE: --sets-to-bags=relaxed
 ; SCRUBBER: grep -o "since it has fields of set type"
 ; EXPECT: since it has fields of set type

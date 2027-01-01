@@ -1,3 +1,4 @@
+; REQUIRES: unrestricted-mode
 ; COMMAND-LINE: --sets-to-bags=setof --incremental --sets-exp
 ; EXPECT: unsat
 ; EXPECT: unsat

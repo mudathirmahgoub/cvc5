@@ -501,6 +501,33 @@ Node TheoryUfRewriter::rewriteLambda(Node node)
   Node retElimShadow = ElimShadowNodeConverter::eliminateShadow(node);
   if (retElimShadow != node)
   {
+    // The lambda's own variables that a binder in its body bound again are
+    // renamed too. Otherwise a theory that gives lambdas canonical variables
+    // may rename the inner one back, and the two steps undo each other. The
+    // bags rewriter does this to the inner lambda of
+    //   (lambda ((t Int)) (= t (bag.card (bag.filter (lambda ((t Int)) ..) A)))
+    std::vector<Node> vars(retElimShadow[0].begin(), retElimShadow[0].end());
+    std::vector<Node> shadowed, fresh;
+    for (size_t i = 0, nvars = vars.size(); i < nvars; i++)
+    {
+      std::unordered_set<Node> v{node[0][i]};
+      // a duplicate of an earlier variable was renamed above
+      if (vars[i] == node[0][i]
+          && ElimShadowNodeConverter(nodeManager(), node, v).convert(node[1])
+                 != node[1])
+      {
+        shadowed.push_back(vars[i]);
+        vars[i] = ElimShadowNodeConverter::getElimShadowVar(node, node, i);
+        fresh.push_back(vars[i]);
+      }
+    }
+    if (!shadowed.empty())
+    {
+      Node bvl = nodeManager()->mkNode(Kind::BOUND_VAR_LIST, vars);
+      Node body = retElimShadow[1].substitute(
+          shadowed.begin(), shadowed.end(), fresh.begin(), fresh.end());
+      retElimShadow = nodeManager()->mkNode(Kind::LAMBDA, bvl, body);
+    }
     Trace("builtin-rewrite") << "...rewrites to " << retElimShadow << std::endl;
     return retElimShadow;
   }

@@ -1,3 +1,4 @@
+; REQUIRES: unrestricted-mode
 ; COMMAND-LINE: --sets-to-bags=setof
 ; EXPECT: unsat
 (set-logic ALL)

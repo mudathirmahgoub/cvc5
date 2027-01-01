@@ -329,7 +329,9 @@ InferInfo InferenceGenerator::bagDisequalityDecompose(Node equality)
   std::vector<Node> disjuncts;
   for (size_t i = 0, n = A.getNumChildren(); i < n; i++)
   {
-    if (A[i].getType() != B[i].getType())
+    TypeNode typeA = A[i].getType();
+    TypeNode typeB = B[i].getType();
+    if (typeA != typeB)
     {
       // two maps of one result type over rows of different types: the
       // arguments differ trivially and the lemma would say nothing
@@ -411,7 +413,7 @@ InferInfo InferenceGenerator::bagDisequalityDecompose(Node equality)
     Node straight = disjuncts.size() == 1 ? disjuncts[0]
                                           : d_nm->mkNode(Kind::OR, disjuncts);
     Node swapped = d_nm->mkNode(
-        Kind::OR, A[0].eqNode(B[1]).notNode(), A[1].eqNode(B[0]).notNode());
+        Kind::OR, {A[0].eqNode(B[1]).notNode(), A[1].eqNode(B[0]).notNode()});
     inferInfo.d_premises.push_back(equality.notNode());
     inferInfo.d_conclusion = straight.andNode(swapped);
     return inferInfo;

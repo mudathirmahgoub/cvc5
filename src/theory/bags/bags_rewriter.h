@@ -12,6 +12,7 @@
 
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "cvc5_private.h"
 
@@ -706,6 +707,12 @@ class BagsRewriter : public TheoryRewriter
    */
   Node keyedAggregateRows(const Node& A) const;
   /**
+   * Whether B is a bag of one row, some number of times, or empty: (bag e k),
+   * (as bag.empty (Bag T)), and filters and ites of them, as
+   *   (ite c (bag (tuple 1) 1) (as bag.empty (Bag (Tuple Int)))).
+   */
+  static bool hasOneRow(const Node& B);
+  /**
    * AGGREGATE_SEMI_JOIN, SEMI_JOIN under an aggregate (see rewriteSemiJoin): a
    * join with a set B whose row the join fixes, which the aggregate reads only
    * through columns that the join equates to columns of the other factor, as a
@@ -768,9 +775,12 @@ class BagsRewriter : public TheoryRewriter
    * and by maps that copy them, combined by products; all the columns of a
    * bag.setof; the group columns of an aggregate. For X and Y of two columns,
    * both with the key {0}, (table.product X Y) has the key {0, 2}. A bag with a
-   * key has no row twice.
+   * key has no row twice. Only the minimal keys are kept: {0} and not also
+   * {0, 1}.
    */
   std::vector<std::set<uint32_t>> rowKeys(const Node& B) const;
+  /** The keys of B by its kind (see rowKeys), not yet only the minimal ones. */
+  std::vector<std::set<uint32_t>> rowKeysByKind(const Node& B) const;
   /**
    * The keys that the facts give the table constant B, or the table constant a
    * filter B filters (see TableFacts): {{0, 2}, {1}} for keys {0, 2} and {1}.
@@ -794,6 +804,87 @@ class BagsRewriter : public TheoryRewriter
                          const Node& w,
                          std::set<Node>& out) const;
   /**
+   * n, a term in rewritten form, with each purification skolem replaced by the
+   * term it stands for, and rewritten again. Preprocessing puts skolems in
+   * place of ite terms (see RemoveTermFormulas) and of the ground terms of some
+   * lambdas but not others (see LambdaLift::ppRewrite), as in
+   *   (bag x (ite (> x 5) 2 0)) ---> (bag x k).
+   * A rule that copies a condition such as (> x 5) from one bag to another has
+   * to compare original forms, to see that it is there already. Otherwise it
+   * adds the condition again,
+   *   (bag x k) ---> (bag x (ite (> x 5) k 0)),
+   * preprocessing puts a skolem there again, and so on without end.
+   */
+  Node originalForm(const Node& n) const;
+  /** Whether a and b, two terms in rewritten form, have one original form. */
+  bool sameOriginalForm(const Node& a, const Node& b) const;
+  /**
+   * INTERSECTION_SHARE_CONDITIONS for one side: A filtered by the conditions of
+   * the elements w of B (see elementConditions) that A lacks, in original form
+   * (see originalForm). For A = X and
+   *   B = (bag.filter
+   *         (lambda ((t (Tuple Int))) (> ((_ tuple.select 0) t) 3)) Y)
+   * it is
+   *   (bag.filter (lambda ((t (Tuple Int))) (> ((_ tuple.select 0) t) 3)) X).
+   *
+   * A gets no condition that would come back as a new one again and again:
+   * - It gets none when hasConditionedRow holds of it, so that a bag of one row
+   *   gets conditions once.
+   * - A membership in a bag whose tables A does not read is added once. A reads
+   *   them afterwards.
+   * - Another condition for which mayBecomeIntersection holds is left out.
+   * - The rest is added until it changes nothing (see settledForm). When that
+   *   takes more than s_maxRounds rounds, A gets none of it.
+   */
+  Node addConditions(const Node& A, const Node& B) const;
+  /**
+   * Whether a filter of A reaches a bag of one row whose count is not a
+   * constant. It may have a condition already, which it does not show. A filter
+   * of a bag of one row goes into the count (FILTER_BAG_MAKE):
+   *   (bag.filter (lambda ((t (Tuple Int))) (> ((_ tuple.select 0) t) 3))
+   *               (bag (tuple a) 1))
+   *   ---> (bag (tuple a) (ite (> a 3) 1 0)).
+   */
+  static bool hasConditionedRow(const Node& A);
+  /** addConditions adds conditions to a side in at most this many rounds. */
+  static constexpr size_t s_maxRounds = 3;
+  /**
+   * Whether SEMI_TO_INTERSECTION may turn a filter of A by c into an
+   * intersection, whose sides then share their conditions in turn. It takes a
+   * membership that reads all columns that a map reads. With w the row variable
+   * of A (see rowVariable), for
+   *   A = (bag.map
+   *         (lambda ((t (Tuple Int Int))) (tuple ((_ tuple.select 0) t))) X)
+   * true for (>= (bag.count (tuple ((_ tuple.select 0) w)) Y) 1), and false for
+   * its negation, and for the same condition when A is X. Also true for a
+   * condition that is such a membership where no column of w is null, as
+   *   (>= (ite (nullable.is_some b) (bag.count (tuple b) Y) 0) 1)
+   * with b = ((_ tuple.select 0) w): another condition of the filter may say
+   * that b is not null.
+   */
+  bool mayBecomeIntersection(const Node& A, const Node& c) const;
+  /**
+   * Whether the condition c has a membership that reads all the given columns
+   * of the tuple v: for column 0, true for
+   *   (or (> a 5) (>= (bag.count (tuple ((_ tuple.select 0) v)) Y) 1))
+   */
+  bool hasMembership(const Node& c,
+                     const Node& v,
+                     const std::set<uint32_t>& columns) const;
+  /**
+   * A in the form in which addConditions compares it: its original form (see
+   * originalForm), with the emptiness tests that a predicate around it would
+   * have (see normalizeEmptiness), and with its tests merged (see mergeTests).
+   */
+  Node settledForm(const Node& A) const;
+  /**
+   * The bag n with nested tests merged, in one order. A filter of the bag
+   * (bag x 2) by p and q, given once more in the other order, is
+   *   (bag x (ite (and p q) (ite (and q p) 2 0) 0))
+   *   ---> (bag x (ite (and p q) 2 0))
+   */
+  Node mergeTests(const Node& n) const;
+  /**
    * FILTER_KNOWN_MEMBERSHIP: body, the predicate of a filter over the rows t of
    * A, without the membership conjuncts that every row of A satisfies, or that
    * another conjunct implies. For X : (Bag (Tuple Int Int)), A the product of X
@@ -807,7 +898,8 @@ class BagsRewriter : public TheoryRewriter
    *                   1)
    *               q)
    *
-   * the result is q: column 0 of t is column 0 of a row of X.
+   * the result is q: column 0 of t is column 0 of a row of X. The same holds
+   * with column 1 of t in place of column 0 when q equates the two.
    */
   Node dropKnownMemberships(const Node& body,
                             const Node& t,
@@ -909,6 +1001,29 @@ class BagsRewriter : public TheoryRewriter
    */
   int columnOf(const Node& arg, const Node& row) const;
   /**
+   * step, a null-aware step of the argument arg and the accumulator acc (see
+   * nullAwareStepKind), over newArg and newAcc instead. An arg that is
+   * (nullable.some v) is also replaced where step reads v, by
+   * (nullable.val newArg): for the sum
+   *   (ite (= (as nullable.null (Nullable Int)) acc)
+   *        (nullable.some v)
+   *        (nullable.some (+ v (nullable.val acc))))
+   * it is
+   *   (ite (= (as nullable.null (Nullable Int)) newAcc)
+   *        newArg
+   *        (nullable.some (+ (nullable.val newArg) (nullable.val newAcc))))
+   */
+  Node replaceArgument(const Node& step,
+                       const Node& arg,
+                       const Node& newArg,
+                       const Node& acc,
+                       const Node& newAcc) const;
+  /**
+   * Whether n reads the accumulator that acc is, or is a column of: for
+   * acc = ((_ tuple.select 1) a), whether a occurs in n.
+   */
+  static bool readsAccumulator(const Node& n, const Node& acc);
+  /**
    * For the step of a column of an aggregate over acc, its accumulator
    * column: 0 for SQL's SUM, 1 for MIN, 2 for MAX, which skip nulls and are
    * null over no value,
@@ -932,6 +1047,28 @@ class BagsRewriter : public TheoryRewriter
    * constant below 1 leaves no row. Also a pre-rewrite.
    */
   BagsRewriteResponse rewriteFilterCountPositive(const TNode& n) const;
+  /**
+   * The bags that a membership conjunct (>= (bag.count e X) 1) finds a row in:
+   * X, and the bags that X reaches that row from through bag.map, bag.filter
+   * and bag.setof. FILTER_KNOWN_NONEMPTY drops a conjunct that says that one of
+   * them is not empty.
+   */
+  std::set<Node> nonEmptyBags(const std::vector<Node>& flat) const;
+  /**
+   * The conjuncts flat of a filter without those that the others imply, as
+   * FILTER_CONFLICTING_CONSTANTS drops them:
+   *   {(nullable.is_some a), (= a (nullable.some 5))}
+   *   ---> {(= a (nullable.some 5))}
+   */
+  std::vector<Node> dropImpliedConjuncts(const std::vector<Node>& flat) const;
+  /**
+   * Whether a filter by conjuncts and c would drop c again, by
+   * FILTER_KNOWN_NONEMPTY or FILTER_CONFLICTING_CONSTANTS. A rule that adds a
+   * conjunct to a filter asks this first: the rules would otherwise undo each
+   * other without end.
+   */
+  bool impliedByConjuncts(const Node& c,
+                          const std::vector<Node>& conjuncts) const;
   /**
    * FILTER_JOIN_TRANSITIVE, a condition that the rows of one side of a join
    * satisfy on a column that the join equates with others holds of the first
@@ -1032,6 +1169,12 @@ class BagsRewriter : public TheoryRewriter
                      size_t depth) const;
   /** the alpha keys computed so far */
   mutable std::unordered_map<Node, Node> d_alphaKeys;
+  /** The term that the rules are applied to, null outside of the rewriter. */
+  mutable Node d_current;
+  /** The variables free in d_outerOf, see isOuterVariable */
+  mutable std::unordered_set<Node> d_outer;
+  /** The term that d_outer was computed for */
+  mutable Node d_outerOf;
   /** cache of nonNullColumns, cleared when a not-null fact is recorded */
   mutable std::unordered_map<Node, std::set<uint32_t>> d_nonNull;
   /**
@@ -1061,12 +1204,65 @@ class BagsRewriter : public TheoryRewriter
    * when the substitution would capture a variable.
    */
   Node applyFunction(const Node& f, const Node& x) const;
-  /** f as a lambda when it is a function array constant, else f */
+  /**
+   * f as a lambda when it is a function array constant, else f. A variable of f
+   * that a lambda around the current term binds too is renamed. In the body of
+   * (lambda ((s Int)) ..), FILTER_MAP reads the map of
+   *   (bag.filter (lambda ((t Int)) (> t s))
+   *               (bag.map (lambda ((s Int)) (+ s 1)) X))
+   * as (lambda ((u Int)) (+ u 1)), and filters X by (> (+ u 1) s). With the
+   * map's own s this would be (> (+ s 1) s), true for every row.
+   */
   Node asLambda(const Node& f) const;
   /** whether v occurs free in n */
   bool occursFree(const Node& n, const Node& v) const;
-  /** The one bound row variable of a tuple type, row_N */
+  /**
+   * The bound row variable of a tuple type, row_N, or the first of row_N_1,
+   * row_N_2, .. when row_N is in use, see unusedVariable.
+   */
   Node rowVariable(TypeNode tupleType) const;
+  /**
+   * The first variable of a role and a type that is not free in the term that
+   * the rules are applied to: a free one is the row of a lambda around that
+   * term, and a lambda over the same variable would confuse its rows with that
+   * row. In the body of
+   *   (lambda ((row_N (Tuple Int Int)))
+   *     (= (bag.filter (lambda ((s (Tuple Int Int)))
+   *                      (> ((_ tuple.select 0) s) ((_ tuple.select 1) row_N)))
+   *                    Y)
+   *        (as bag.empty (Bag (Tuple Int Int)))))
+   * the rules call a row of Y row_N_1. With row_N, the condition on the rows of
+   * Y would be (> ((_ tuple.select 0) row_N) ((_ tuple.select 1) row_N)).
+   */
+  Node unusedVariable(const char* role,
+                      const std::string& prefix,
+                      TypeNode type) const;
+  /**
+   * Whether a lambda around the term that the rules are applied to binds v,
+   * that is, whether v is free in that term.
+   */
+  bool isOuterVariable(const Node& v) const;
+  /**
+   * n with new names for the variables in vars that a lambda or another binder
+   * in n, n included, binds. For vars = {t} and a new variable u,
+   *   (bag.filter (lambda ((t Int)) (> t 3)) X)
+   * becomes
+   *   (bag.filter (lambda ((u Int)) (> u 3)) X).
+   */
+  Node renameBinders(Node n, const std::unordered_set<Node>& vars) const;
+  /**
+   * n with from[i] replaced by to[i], and n itself when it has none of them.
+   * No lambda in n captures a variable of to[i]. With s replaced by w,
+   *   (bag.filter (lambda ((w Int)) (> w s)) X)
+   * becomes, for a new variable u,
+   *   (bag.filter (lambda ((u Int)) (> u w)) X),
+   * where Node::substitute gives (> w w), a condition on one element.
+   */
+  Node replace(const Node& n,
+               const std::vector<Node>& from,
+               const std::vector<Node>& to) const;
+  /** n with from replaced by to, likewise */
+  Node replace(const Node& n, const Node& from, const Node& to) const;
   /** Whether a closure in body binds var */
   bool bindsVariable(const Node& body, const Node& var) const;
   /** The lambda of the variable var with the body body */

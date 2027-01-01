@@ -1,3 +1,4 @@
+; REQUIRES: unrestricted-mode
 ; COMMAND-LINE: --sets-to-bags=setof
 ; SCRUBBER: grep -o "Cannot convert the set operator rel.transpose"
 ; EXPECT: Cannot convert the set operator rel.transpose

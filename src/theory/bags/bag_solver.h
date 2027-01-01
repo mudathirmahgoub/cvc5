@@ -182,7 +182,7 @@ class BagSolver : protected EnvObj
    */
   using BagElementsMap = context::CDHashMap<
       Node,
-      std::shared_ptr<context::CDHashMap<Node, std::pair<Node, Node> > > >;
+      std::shared_ptr<context::CDHashMap<Node, std::pair<Node, Node>>>>;
   BagElementsMap d_mapCache;
 
   /** Commonly used constants */

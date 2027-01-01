@@ -466,7 +466,10 @@ enum class Rewrite : uint32_t
    *                                (> ((_ tuple.select 0) t) 3))
    *                              X)))
    *
-   * Column 0 is the group column, and column 1 a sum, which stays above.
+   * Column 0 is the group column, and column 1 a sum, which stays above. A
+   * conjunct that also reads an enclosing row of X's sort stays too: in SQL's
+   * (k, v) IN (SELECT k, MIN(v) FROM X GROUP BY k), for a row (k v) of X, it is
+   * part of what EQ_EMPTY_FILTER_DECORRELATE makes a membership.
    */
   FILTER_AGGREGATE,
   /**
@@ -1066,7 +1069,8 @@ enum class Rewrite : uint32_t
    *                       X)))
    *
    * Here e stands for the term of the enclosing row, as in SQL's correlated
-   * subquery WHERE c1 = outer.c.
+   * subquery WHERE c1 = outer.c. The equation stays when the filter rules put
+   * it back, since the rows left satisfy it.
    */
   COUNT_MAP_FILTER_CORRELATED,
   /**
@@ -1193,7 +1197,10 @@ enum class Rewrite : uint32_t
    *              X))
    *          (bag.setof M))
    *
-   * Also when the projected rows are a set without duplicate removal.
+   * Also when the projected rows are a set without duplicate removal. The
+   * filter keeps a membership that its other conditions imply, as x.a in M
+   * follows from y.a in M in a join with x.a = y.a: FILTER_JOIN_TRANSITIVE
+   * would put it back.
    */
   SEMI_TO_INTERSECTION,
   /**
@@ -1227,9 +1234,10 @@ enum class Rewrite : uint32_t
    *                         (= ((_ tuple.select 1) t) 5))
    *                       X)))
    *
-   * Also for X a table constant, as its own identity map; that form builds a
-   * lambda, so it needs the higher-order flag, see the constructor of
-   * BagsRewriter.
+   * Also for X a table constant, as its own identity map, when the probe reads
+   * a bound variable: the solver needs the ground counts of X itself, to relate
+   * them to what X is equal to. That form builds a lambda, so it needs the
+   * higher-order flag, see the constructor of BagsRewriter.
    */
   COUNT_MAP_CONST_PROBE,
   /**
@@ -2113,7 +2121,8 @@ enum class Rewrite : uint32_t
   /**
    * The filters of the two sides of an intersection each get the conditions of
    * the other: a row in both satisfies both
-   * (see BagsRewriter::elementConditions).
+   * (see BagsRewriter::elementConditions). A side does not get a condition that
+   * would come back again and again (see BagsRewriter::addConditions).
    *
    * For X : (Bag (Tuple Int Int)) and Y : (Bag (Tuple Int Int)),
    *

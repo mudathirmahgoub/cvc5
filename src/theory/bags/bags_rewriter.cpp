@@ -21,8 +21,10 @@
 #include "expr/bound_var_manager.h"
 #include "expr/dtype.h"
 #include "expr/dtype_cons.h"
+#include "expr/elim_shadow_converter.h"
 #include "expr/emptybag.h"
 #include "expr/node_algorithm.h"
+#include "expr/skolem_manager.h"
 #include "theory/bags/bag_reduction.h"
 #include "theory/bags/bags_utils.h"
 #include "theory/datatypes/project_op.h"
@@ -224,6 +226,10 @@ Node BagsRewriter::rewriteViaRule(ProofRewriteRule id, const Node& n)
 RewriteResponse BagsRewriter::postRewrite(TNode n)
 {
   BagsRewriteResponse response;
+  // restored below: a rule may call the rewriter, and so this function, on
+  // other terms
+  Node outer = d_current;
+  d_current = n;
   if (n.isConst())
   {
     // no need to rewrite n if it is already in a normal form
@@ -274,6 +280,7 @@ RewriteResponse BagsRewriter::postRewrite(TNode n)
       default: response = BagsRewriteResponse(n, Rewrite::NONE); break;
     }
   }
+  d_current = outer;
 
   Trace("bags-rewrite") << "postRewrite " << n << " to " << response.d_node
                         << " by " << response.d_rewrite << "." << std::endl;
@@ -302,6 +309,8 @@ RewriteResponse BagsRewriter::postRewrite(TNode n)
 RewriteResponse BagsRewriter::preRewrite(TNode n)
 {
   BagsRewriteResponse response;
+  Node outer = d_current;
+  d_current = n;
   Kind k = n.getKind();
   switch (k)
   {
@@ -312,6 +321,7 @@ RewriteResponse BagsRewriter::preRewrite(TNode n)
     case Kind::BAG_FILTER: response = rewriteFilterCountPositive(n); break;
     default: response = BagsRewriteResponse(n, Rewrite::NONE);
   }
+  d_current = outer;
 
   Trace("bags-rewrite") << "preRewrite " << n << " to " << response.d_node
                         << " by " << response.d_rewrite << "." << std::endl;
@@ -499,13 +509,15 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
       }
     }
   }
-  // a table constant whose rows have the sort of the probe
+  // a table constant whose rows have the sort of the probe, and a probe that
+  // reads a variable of an enclosing lambda
   bool rowProbe = false;
   if (n[1].getKind() == Kind::VARIABLE)
   {
     TypeNode rowType = n[1].getType().getBagElementType();
     TypeNode probeType = n[0].getType();
-    rowProbe = rowType.isTuple() && rowType == probeType;
+    rowProbe =
+        rowType.isTuple() && rowType == probeType && expr::hasFreeVar(n[0]);
   }
   if ((n[1].getKind() == Kind::BAG_MAP || rowProbe) && isTupleTerm(n[0])
       && n[0].getNumChildren() > 1)
@@ -514,9 +526,13 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
     // copies column j of its row there, so only the rows of X whose column j is
     // c can give the probe: column k leaves the probe and the map, which goes
     // over those rows (see rewrites.h). A table constant X that the input
-    // declares (Kind::VARIABLE) counts as its own identity map, but a skolem
-    // that the solver introduced by purification does not: rewriting the counts
-    // in those makes the solver introduce more of them.
+    // declares (Kind::VARIABLE) counts as its own identity map when the probe
+    // reads a bound variable, as in the predicate of a semi-join. A ground
+    // probe stays: with Y = (bag (tuple 0 1) 2) asserted, the solver learns
+    // (bag.count (tuple 0 1) Y) = 2 by congruence, which needs that count to
+    // stay a term over Y. A skolem that the solver introduced by purification
+    // does not count as an identity map either: rewriting the counts in those
+    // makes the solver introduce more of them.
     Node mapped = n[1];
     if (mapped.getKind() != Kind::BAG_MAP && !d_higherOrder)
     {
@@ -625,7 +641,7 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
         }
       }
       std::vector<Node> moved, rest;
-      std::vector<Node> extraS, extraE;
+      std::vector<Node> extraS, extraE, equations;
       for (const Node& c : conjuncts)
       {
         std::set<uint32_t> positions;
@@ -636,9 +652,7 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
           onColumns = onColumns && columns.count(pos) > 0;
         }
         // a conjunct that reads no row of X, or only the projected columns
-        Node m = onColumns ? c.substitute(
-                                 from.begin(), from.end(), to.begin(), to.end())
-                           : Node::null();
+        Node m = onColumns ? replace(c, from, to) : Node::null();
         if (!m.isNull() && !occursFree(m, sv))
         {
           moved.push_back(m);
@@ -658,6 +672,7 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
             {
               extraS.push_back(c[sd]);
               extraE.push_back(c[1 - sd]);
+              equations.push_back(c);
               extended = true;
             }
           }
@@ -675,7 +690,7 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
         Node g0 = asLambda(n[1][0]);
         std::vector<Node> cols, probe;
         std::vector<TypeNode> types;
-        Node gBody = g0[1].substitute(TNode(g0[0][0]), TNode(sv));
+        Node gBody = replace(g0[1], g0[0][0], sv);
         for (size_t k = 0, w = gBody.getNumChildren(); k < w; k++)
         {
           cols.push_back(gBody[k]);
@@ -688,8 +703,6 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
           types.push_back(extraS[k].getType());
           probe.push_back(extraE[k]);
         }
-        rest.insert(rest.end(), moved.begin(), moved.end());
-        moved.clear();
         if (isTupleTerm(gBody) && !bindsVariable(g0[1], g0[0][0]))
         {
           TypeNode t = d_nm->mkTupleType(types);
@@ -704,15 +717,8 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
           std::vector<Node> inner;
           for (const Node& c : conjuncts)
           {
-            bool isExtra = false;
-            for (size_t k = 0; k < extraS.size(); k++)
-            {
-              isExtra = isExtra
-                        || (c.getKind() == Kind::EQUAL
-                            && ((c[0] == extraS[k] && c[1] == extraE[k])
-                                || (c[1] == extraS[k] && c[0] == extraE[k])));
-            }
-            if (!isExtra)
+            if (std::find(equations.begin(), equations.end(), c)
+                == equations.end())
             {
               inner.push_back(c);
             }
@@ -725,10 +731,20 @@ BagsRewriteResponse BagsRewriter::rewriteBagCount(const TNode& n) const
           // X filtered by the other conjuncts
           Node filteredX =
               d_nm->mkNode(Kind::BAG_FILTER, mkLambda(sv, innerBody), X);
-          Node ret = d_nm->mkNode(
-              Kind::BAG_COUNT, e2, d_nm->mkNode(Kind::BAG_MAP, g2, filteredX));
-          return BagsRewriteResponse(ret, Rewrite::COUNT_MAP_FILTER_CORRELATED);
+          // Not when the filter's own rules bring the equations back, as
+          // FILTER_JOIN_TRANSITIVE does when a component of a join X has them
+          // too: the two rules would undo each other forever.
+          if (d_rewriter == nullptr
+              || !sameOriginalForm(d_rewriter->rewrite(filteredX), n[1][1]))
+          {
+            Node ret = d_nm->mkNode(Kind::BAG_COUNT,
+                                    e2,
+                                    d_nm->mkNode(Kind::BAG_MAP, g2, filteredX));
+            return BagsRewriteResponse(ret,
+                                       Rewrite::COUNT_MAP_FILTER_CORRELATED);
+          }
         }
+        rest.insert(rest.end(), equations.begin(), equations.end());
       }
       if (!moved.empty())
       {
@@ -995,7 +1011,7 @@ BagsRewriteResponse BagsRewriter::rewriteUnionDisjoint(const TNode& n) const
         }
         for (Node& c : cj)
         {
-          c = c.substitute(TNode(xj), TNode(xi));
+          c = replace(c, xj, xi);
         }
         std::multiset<Node> si(ci.begin(), ci.end()), sj(cj.begin(), cj.end());
         Node shared;
@@ -1130,40 +1146,8 @@ BagsRewriteResponse BagsRewriter::rewriteIntersectionMin(const TNode& n) const
     // B that is also in A does too, and the other way round: each side gets a
     // filter by the conditions of the other that it lacks, which the filter
     // rules merge, so that both sides have the same filters (see rewrites.h).
-    // Each new filter is rewritten here, to see whether anything changed.
-    Node w = rowVariable(n.getType().getBagElementType());
-    std::set<Node> qa, qb;
-    elementConditions(n[0], w, qa);
-    elementConditions(n[1], w, qb);
-    std::vector<Node> toA, toB;
-    for (const Node& c : qb)
-    {
-      if (qa.count(c) == 0)
-      {
-        toA.push_back(c);
-      }
-    }
-    for (const Node& c : qa)
-    {
-      if (qb.count(c) == 0)
-      {
-        toB.push_back(c);
-      }
-    }
-    Node a = n[0];
-    Node b = n[1];
-    if (!toA.empty())
-    {
-      Node q = toA.size() == 1 ? toA[0] : d_nm->mkNode(Kind::AND, toA);
-      a = d_rewriter->rewrite(
-          d_nm->mkNode(Kind::BAG_FILTER, mkLambda(w, q), a));
-    }
-    if (!toB.empty())
-    {
-      Node q = toB.size() == 1 ? toB[0] : d_nm->mkNode(Kind::AND, toB);
-      b = d_rewriter->rewrite(
-          d_nm->mkNode(Kind::BAG_FILTER, mkLambda(w, q), b));
-    }
+    Node a = addConditions(n[0], n[1]);
+    Node b = addConditions(n[1], n[0]);
     if (a != n[0] || b != n[1])
     {
       Node ret = d_nm->mkNode(Kind::BAG_INTER_MIN, a, b);
@@ -1844,8 +1828,8 @@ Node BagsRewriter::assumeNonNull(const Node& body,
   // its replacement. A decided node is replaced by its value, and its
   // children are not visited; a leaf stays as it is; any other node is
   // rebuilt from the replacements of its children, once they are all done.
-  // The walk also enters the lambdas nested in body, and does not check
-  // whether one of them binds x again.
+  // The walk also enters the lambdas nested in body, but not one that binds x
+  // again.
   std::unordered_map<TNode, Node> cache;
   std::vector<TNode> todo{body};
   while (!todo.empty())
@@ -1864,7 +1848,10 @@ Node BagsRewriter::assumeNonNull(const Node& body,
       todo.pop_back();
       continue;
     }
-    if (n.getNumChildren() == 0)
+    // a leaf, or a closure that binds x again: the x inside it is another row
+    if (n.getNumChildren() == 0
+        || (n.isClosure()
+            && std::find(n[0].begin(), n[0].end(), x) != n[0].end()))
     {
       cache[n] = n;
       todo.pop_back();
@@ -1949,6 +1936,36 @@ std::vector<std::set<uint32_t>> BagsRewriter::keysOf(const Node& B) const
 //   ((_ table.aggr 0) f i X) has the key {k} when column k of f's result
 //     is ((_ tuple.select 0) t), the group column.
 std::vector<std::set<uint32_t>> BagsRewriter::rowKeys(const Node& B) const
+{
+  // A key that contains another adds nothing: every use asks whether some key
+  // lies inside a set of columns, and every rule of rowKeysByKind turns a
+  // smaller key into a smaller key. Keeping them all, products multiply and
+  // bag.setof adds to the keys of nested terms, and the rewriter can spend
+  // its time here: {{0}, {0, 1}, {0}} ---> {{0}}.
+  std::vector<std::set<uint32_t>> keys = rowKeysByKind(B);
+  std::sort(keys.begin(),
+            keys.end(),
+            [](const std::set<uint32_t>& a, const std::set<uint32_t>& b) {
+              return a.size() < b.size() || (a.size() == b.size() && a < b);
+            });
+  std::vector<std::set<uint32_t>> minimal;
+  for (const std::set<uint32_t>& K : keys)
+  {
+    bool contains = false;
+    for (const std::set<uint32_t>& M : minimal)
+    {
+      contains =
+          contains || std::includes(K.begin(), K.end(), M.begin(), M.end());
+    }
+    if (!contains)
+    {
+      minimal.push_back(K);
+    }
+  }
+  return minimal;
+}
+
+std::vector<std::set<uint32_t>> BagsRewriter::rowKeysByKind(const Node& B) const
 {
   std::vector<std::set<uint32_t>> keys;
   TypeNode et = B.getType().getBagElementType();
@@ -2141,9 +2158,10 @@ std::vector<std::set<uint32_t>> BagsRewriter::rowKeys(const Node& B) const
       // of B that agree on it come from the same row of Y and the same row
       // of Z, and neither Y nor Z has a row twice.
       size_t wl = B[0].getType().getBagElementType().getTupleLength();
+      std::vector<std::set<uint32_t>> right = rowKeys(B[1]);
       for (const std::set<uint32_t>& K1 : rowKeys(B[0]))
       {
-        for (const std::set<uint32_t>& K2 : rowKeys(B[1]))
+        for (const std::set<uint32_t>& K2 : right)
         {
           std::set<uint32_t> out = K1;
           for (uint32_t c : K2)
@@ -2518,8 +2536,7 @@ BagsRewriteResponse BagsRewriter::postRewriteMap(const TNode& n) const
       }
       if (!from.empty())
       {
-        Node body =
-            h[1].substitute(from.begin(), from.end(), to.begin(), to.end());
+        Node body = replace(h[1], from, to);
         if (body != h[1])
         {
           Node ret = d_nm->mkNode(Kind::BAG_MAP, mkLambda(v, body), n[1]);
@@ -2816,61 +2833,12 @@ BagsRewriteResponse BagsRewriter::postRewriteFilter(const TNode& n) const
                                      Rewrite::FILTER_CONFLICTING_CONSTANTS);
         }
       }
-      // nonNull: the terms that a membership conjunct puts in a column that is
-      // never null. For (>= (bag.count (tuple a e) Y) 1) and column 1 of Y
-      // never null (see nonNullColumns), the row (tuple a e) is in Y, so e is
-      // not null.
-      std::set<Node> nonNull;
-      for (const Node& c : flat)
-      {
-        if (c.getKind() == Kind::GEQ && c[1].isConst()
-            && c[1].getConst<Rational>() == Rational(1)
-            && c[0].getKind() == Kind::BAG_COUNT
-            && c[0][0].getKind() == Kind::APPLY_CONSTRUCTOR
-            && c[0][1].getType().getBagElementType().isTuple())
-        {
-          std::set<uint32_t> nn = nonNullColumns(c[0][1]);
-          for (uint32_t k : nn)
-          {
-            if (k < c[0][0].getNumChildren())
-            {
-              nonNull.insert(c[0][0][k]);
-            }
-          }
-        }
-      }
       // FILTER_KNOWN_NONEMPTY: a bag that a membership conjunct finds a row in,
       // or a bag that it reaches that row from through maps, filters and
       // bag.setof, is not empty, and a conjunct that says so goes; the filter
       // is empty when a conjunct says that the bag is empty (see rewrites.h)
       {
-        std::set<Node> nonEmpty;
-        for (const Node& c : flat)
-        {
-          if (c.getKind() == Kind::GEQ && c[1].isConst()
-              && c[1].getConst<Rational>() == Rational(1)
-              && c[0].getKind() == Kind::BAG_COUNT)
-          {
-            Node X = c[0][1];
-            while (true)
-            {
-              nonEmpty.insert(X);
-              if (X.getKind() == Kind::BAG_MAP
-                  || X.getKind() == Kind::BAG_FILTER)
-              {
-                X = X[1];
-              }
-              else if (X.getKind() == Kind::BAG_SETOF)
-              {
-                X = X[0];
-              }
-              else
-              {
-                break;
-              }
-            }
-          }
-        }
+        std::set<Node> nonEmpty = nonEmptyBags(flat);
         bool changed = false;
         std::vector<Node> rewritten;
         for (const Node& c : flat)
@@ -2911,71 +2879,8 @@ BagsRewriteResponse BagsRewriter::postRewriteFilter(const TNode& n) const
         }
       }
       // FILTER_CONFLICTING_CONSTANTS, second part: a conjunct that other
-      // conjuncts imply goes. These are
-      // - a tester of the constructor of the constant that fixed maps its
-      //   argument to, as (nullable.is_some a) next to (= a (nullable.some 5));
-      // - (nullable.is_some e), or (not (= (as nullable.null (Nullable Int))
-      //   e)) either way round, for e in nonNull;
-      // - (>= (* a b) 1), of integers, next to (>= a 1) and (>= b 1): a
-      //   product of positive integers is positive. Such a conjunct tests that
-      //   the product of the counts of rows of two groups is positive.
-      // positive holds the integer terms a of the conjuncts (>= a 1).
-      std::set<Node> positive;
-      for (const Node& c : flat)
-      {
-        if (c.getKind() == Kind::GEQ && c[1].isConst()
-            && c[1].getConst<Rational>() == Rational(1)
-            && c[0].getType().isInteger())
-        {
-          positive.insert(c[0]);
-        }
-      }
-      std::vector<Node> kept;
-      for (const Node& c : flat)
-      {
-        if (c.getKind() == Kind::GEQ && c[1].isConst()
-            && c[1].getConst<Rational>() == Rational(1)
-            && (c[0].getKind() == Kind::MULT
-                || c[0].getKind() == Kind::NONLINEAR_MULT))
-        {
-          // the product goes when every factor is in positive
-          bool implied = true;
-          for (const Node& m : c[0])
-          {
-            implied = implied && positive.count(m) > 0;
-          }
-          if (implied)
-          {
-            continue;
-          }
-        }
-        // ci is the index of the constructor that c tests a for, when c is a
-        // tester, and -1 otherwise
-        Node a;
-        int ci = datatypes::utils::isTester(c, a);
-        auto it = ci >= 0 ? fixed.find(a) : fixed.end();
-        if (it != fixed.end() && it->second.getKind() == Kind::APPLY_CONSTRUCTOR
-            && datatypes::utils::indexOf(it->second.getOperator())
-                   == static_cast<size_t>(ci))
-        {
-          // a is fixed to a constant of the constructor that c tests for
-          continue;
-        }
-        if (ci >= 0 && nonNull.count(a) && a.getType().isNullable()
-            && a.getType().getDType()[ci].getNumArgs() == 1)
-        {
-          // c tests a, which is not null, for nullable.some, the constructor
-          // of a nullable sort that has an argument
-          continue;
-        }
-        if (c.getKind() == Kind::NOT && c[0].getKind() == Kind::EQUAL
-            && ((isNullConstant(c[0][0]) && nonNull.count(c[0][1]))
-                || (isNullConstant(c[0][1]) && nonNull.count(c[0][0]))))
-        {
-          continue;
-        }
-        kept.push_back(c);
-      }
+      // conjuncts imply goes, see dropImpliedConjuncts
+      std::vector<Node> kept = dropImpliedConjuncts(flat);
       // when a conjunct went, the filter by the others, or by true when none
       // is left
       if (kept.size() < flat.size())
@@ -3225,6 +3130,172 @@ BagsRewriteResponse BagsRewriter::postRewriteFilter(const TNode& n) const
   }
 }
 
+std::set<Node> BagsRewriter::nonEmptyBags(const std::vector<Node>& flat) const
+{
+  std::set<Node> nonEmpty;
+  for (const Node& c : flat)
+  {
+    if (c.getKind() == Kind::GEQ && c[1].isConst()
+        && c[1].getConst<Rational>() == Rational(1)
+        && c[0].getKind() == Kind::BAG_COUNT)
+    {
+      Node X = c[0][1];
+      while (true)
+      {
+        nonEmpty.insert(X);
+        if (X.getKind() == Kind::BAG_MAP || X.getKind() == Kind::BAG_FILTER)
+        {
+          X = X[1];
+        }
+        else if (X.getKind() == Kind::BAG_SETOF)
+        {
+          X = X[0];
+        }
+        else
+        {
+          break;
+        }
+      }
+    }
+  }
+  return nonEmpty;
+}
+
+std::vector<Node> BagsRewriter::dropImpliedConjuncts(
+    const std::vector<Node>& flat) const
+{
+  // fixed maps each term that a conjunct (= a c) or (= c a) fixes to its
+  // constant c
+  std::map<Node, Node> fixed;
+  for (const Node& c : flat)
+  {
+    if (c.getKind() != Kind::EQUAL)
+    {
+      continue;
+    }
+    bool isConst0 = c[0].isConst();
+    bool isConst1 = c[1].isConst();
+    if (isConst0 != isConst1)
+    {
+      fixed.emplace(c[isConst0 ? 1 : 0], c[isConst0 ? 0 : 1]);
+    }
+  }
+  // nonNull: the terms that a membership conjunct puts in a column that is
+  // never null. For (>= (bag.count (tuple a e) Y) 1) and column 1 of Y
+  // never null (see nonNullColumns), the row (tuple a e) is in Y, so e is
+  // not null.
+  std::set<Node> nonNull;
+  for (const Node& c : flat)
+  {
+    if (c.getKind() == Kind::GEQ && c[1].isConst()
+        && c[1].getConst<Rational>() == Rational(1)
+        && c[0].getKind() == Kind::BAG_COUNT
+        && c[0][0].getKind() == Kind::APPLY_CONSTRUCTOR
+        && c[0][1].getType().getBagElementType().isTuple())
+    {
+      std::set<uint32_t> nn = nonNullColumns(c[0][1]);
+      for (uint32_t k : nn)
+      {
+        if (k < c[0][0].getNumChildren())
+        {
+          nonNull.insert(c[0][0][k]);
+        }
+      }
+    }
+  }
+  // The conjuncts that go are
+  // - a tester of the constructor of the constant that fixed maps its
+  //   argument to, as (nullable.is_some a) next to (= a (nullable.some 5));
+  // - (nullable.is_some e), or (not (= (as nullable.null (Nullable Int))
+  //   e)) either way round, for e in nonNull;
+  // - (>= (* a b) 1), of integers, next to (>= a 1) and (>= b 1): a
+  //   product of positive integers is positive. Such a conjunct tests that
+  //   the product of the counts of rows of two groups is positive.
+  // positive holds the integer terms a of the conjuncts (>= a 1).
+  std::set<Node> positive;
+  for (const Node& c : flat)
+  {
+    if (c.getKind() == Kind::GEQ && c[1].isConst()
+        && c[1].getConst<Rational>() == Rational(1)
+        && c[0].getType().isInteger())
+    {
+      positive.insert(c[0]);
+    }
+  }
+  std::vector<Node> kept;
+  for (const Node& c : flat)
+  {
+    if (c.getKind() == Kind::GEQ && c[1].isConst()
+        && c[1].getConst<Rational>() == Rational(1)
+        && (c[0].getKind() == Kind::MULT
+            || c[0].getKind() == Kind::NONLINEAR_MULT))
+    {
+      // the product goes when every factor is in positive
+      bool implied = true;
+      for (const Node& m : c[0])
+      {
+        implied = implied && positive.count(m) > 0;
+      }
+      if (implied)
+      {
+        continue;
+      }
+    }
+    // ci is the index of the constructor that c tests a for, when c is a
+    // tester, and -1 otherwise
+    Node a;
+    int ci = datatypes::utils::isTester(c, a);
+    auto it = ci >= 0 ? fixed.find(a) : fixed.end();
+    if (it != fixed.end() && it->second.getKind() == Kind::APPLY_CONSTRUCTOR
+        && datatypes::utils::indexOf(it->second.getOperator())
+               == static_cast<size_t>(ci))
+    {
+      // a is fixed to a constant of the constructor that c tests for
+      continue;
+    }
+    if (ci >= 0 && nonNull.count(a) && a.getType().isNullable()
+        && a.getType().getDType()[ci].getNumArgs() == 1)
+    {
+      // c tests a, which is not null, for nullable.some, the constructor
+      // of a nullable sort that has an argument
+      continue;
+    }
+    if (c.getKind() == Kind::NOT && c[0].getKind() == Kind::EQUAL
+        && ((isNullConstant(c[0][0]) && nonNull.count(c[0][1]))
+            || (isNullConstant(c[0][1]) && nonNull.count(c[0][0]))))
+    {
+      continue;
+    }
+    kept.push_back(c);
+  }
+  return kept;
+}
+
+bool BagsRewriter::impliedByConjuncts(const Node& c,
+                                      const std::vector<Node>& conjuncts) const
+{
+  // FILTER_KNOWN_NONEMPTY drops (not (= (as bag.empty (Bag T)) X)), either way
+  // round, for a bag X that a conjunct finds a row in
+  if (c.getKind() == Kind::NOT && c[0].getKind() == Kind::EQUAL
+      && c[0][0].getType().isBag())
+  {
+    std::set<Node> nonEmpty = nonEmptyBags(conjuncts);
+    for (size_t side = 0; side < 2; side++)
+    {
+      if (c[0][side].getKind() == Kind::BAG_EMPTY
+          && nonEmpty.count(c[0][1 - side]) > 0)
+      {
+        return true;
+      }
+    }
+  }
+  // FILTER_CONFLICTING_CONSTANTS drops what dropImpliedConjuncts does
+  std::vector<Node> all = conjuncts;
+  all.push_back(c);
+  std::vector<Node> kept = dropImpliedConjuncts(all);
+  return std::find(kept.begin(), kept.end(), c) == kept.end();
+}
+
 BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
     const TNode& n) const
 {
@@ -3314,7 +3385,26 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
   {
     return BagsRewriteResponse(n, Rewrite::NONE);
   }
-  std::set<Node> present(conjuncts.begin(), conjuncts.end());
+  // the conjuncts of P, and below the element conditions of each component
+  // alone, rewritten, over its row variable (see rowVariable). Both are in
+  // original form: a term of the one may be a skolem in the other (see
+  // originalForm)
+  std::set<Node> present;
+  for (const Node& c : conjuncts)
+  {
+    present.insert(originalForm(c));
+  }
+  std::vector<std::set<Node>> own(comps.size());
+  for (size_t j = 0; j < comps.size(); j++)
+  {
+    std::set<Node> conds;
+    elementConditions(
+        comps[j], rowVariable(comps[j].getType().getBagElementType()), conds);
+    for (const Node& c : conds)
+    {
+      own[j].insert(originalForm(d_rewriter->rewrite(c)));
+    }
+  }
   std::vector<Node> added;
   for (size_t i = 0; i < comps.size(); i++)
   {
@@ -3344,8 +3434,7 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
       }
       if (inside)
       {
-        local.push_back(
-            c.substitute(fromP.begin(), fromP.end(), toP.begin(), toP.end()));
+        local.push_back(replace(c, fromP, toP));
       }
     }
     // the component filtered by those conjuncts, whose element conditions are
@@ -3386,8 +3475,9 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
       // becomes (> ((_ tuple.select 0) t) 3) for u's column 0 at column 2
       Node fromCol = datatypes::TupleUtils::nthElementOfTuple(u, k);
       Node toCol = datatypes::TupleUtils::nthElementOfTuple(r, first);
-      Node c2 = d_rewriter->rewrite(c.substitute(TNode(fromCol), TNode(toCol)));
-      if (occursFree(c2, u) || present.count(c2) || c2.isConst())
+      Node c2 = d_rewriter->rewrite(replace(c, fromCol, toCol));
+      Node c2o = originalForm(c2);
+      if (occursFree(c2, u) || present.count(c2o) || c2.isConst())
       {
         continue;
       }
@@ -3396,8 +3486,46 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
       {
         continue;
       }
-      // nor one the rows of the product satisfy anyway, which would go again
-      if (dropKnownMemberships(c2, r, n[1]).isConst())
+      // nor one that the first column's component has already, or whose own
+      // conditions imply it: moved into it
+      // (FILTER_INTO_SETOF), it would merge with its own (FILTER_FILTER) and
+      // this filter would come back
+      Node uj = rowVariable(comps[j].getType().getBagElementType());
+      Node cj = originalForm(d_rewriter->rewrite(replace(
+          c,
+          fromCol,
+          datatypes::TupleUtils::nthElementOfTuple(uj, first - starts[j]))));
+      if (own[j].count(cj)
+          || impliedByConjuncts(cj, {own[j].begin(), own[j].end()}))
+      {
+        continue;
+      }
+      // nor one that is gone once FILTER_INTO_SETOF has moved it into the set
+      // (bag.setof X), which own[j] does not always show. For p a condition on
+      // the row and c a closed term, (or p c) goes again when the rows of X
+      // satisfy p, and when X is the union of two filters that
+      // FILTER_SPLIT_CLOSED made of the same (or p c) before
+      if (comps[j].getKind() == Kind::BAG_SETOF)
+      {
+        Node moved = d_nm->mkNode(
+            Kind::BAG_SETOF,
+            d_nm->mkNode(Kind::BAG_FILTER, mkLambda(uj, cj), comps[j][0]));
+        if (sameOriginalForm(d_rewriter->rewrite(moved), comps[j]))
+        {
+          continue;
+        }
+      }
+      // nor one that FILTER_KNOWN_MEMBERSHIP would drop again: one the rows of
+      // the product satisfy anyway, or one that another membership says. For a
+      // row (tuple a b), (tuple a) is in the column 0 of X when (tuple a b) is
+      // in X's columns 0 and 1
+      std::vector<Node> all = conjuncts;
+      all.insert(all.end(), added.begin(), added.end());
+      all.push_back(c2);
+      Node known = dropKnownMemberships(d_nm->mkNode(Kind::AND, all), r, n[1]);
+      if (known != c2
+          && (known.getKind() != Kind::AND
+              || std::find(known.begin(), known.end(), c2) == known.end()))
       {
         continue;
       }
@@ -3408,7 +3536,14 @@ BagsRewriteResponse BagsRewriter::rewriteJoinTransitiveConditions(
       {
         continue;
       }
-      present.insert(c2);
+      // nor one that the other conjuncts imply, which the rules above would
+      // drop again: (nullable.is_some ((_ tuple.select 0) t)) next to
+      // (= ((_ tuple.select 0) t) (nullable.some 1)), see impliedByConjuncts
+      if (impliedByConjuncts(c2o, {present.begin(), present.end()}))
+      {
+        continue;
+      }
+      present.insert(c2o);
       added.push_back(c2);
     }
   }
@@ -3601,7 +3736,7 @@ void BagsRewriter::elementConditions(const Node& A,
       if (p.getKind() == Kind::LAMBDA && p[0].getNumChildren() == 1
           && !bindsVariable(p[1], p[0][0]))
       {
-        Node body = p[1].substitute(TNode(p[0][0]), TNode(w));
+        Node body = replace(p[1], p[0][0], w);
         if (body.getKind() == Kind::AND)
         {
           out.insert(body.begin(), body.end());
@@ -3663,8 +3798,7 @@ void BagsRewriter::elementConditions(const Node& A,
           }
           if (keysOnly)
           {
-            Node cw =
-                c.substitute(from.begin(), from.end(), to.begin(), to.end());
+            Node cw = replace(c, from, to);
             if (!occursFree(cw, v))
             {
               out.insert(cw);
@@ -3708,8 +3842,7 @@ void BagsRewriter::elementConditions(const Node& A,
         }
         if (projected)
         {
-          Node cw =
-              c.substitute(from.begin(), from.end(), to.begin(), to.end());
+          Node cw = replace(c, from, to);
           if (!occursFree(cw, v))
           {
             out.insert(cw);
@@ -3720,6 +3853,322 @@ void BagsRewriter::elementConditions(const Node& A,
     }
     default: return;
   }
+}
+
+Node BagsRewriter::originalForm(const Node& n) const
+{
+  Node o = SkolemManager::getOriginalForm(n);
+  // the rewriter orders the arguments of some terms by their node ids, which
+  // differ between a skolem and the term it stands for
+  return o == n ? n : d_rewriter->rewrite(o);
+}
+
+bool BagsRewriter::sameOriginalForm(const Node& a, const Node& b) const
+{
+  Node oa = originalForm(a);
+  Node ob = originalForm(b);
+  return oa == ob;
+}
+
+bool BagsRewriter::mayBecomeIntersection(const Node& A, const Node& c) const
+{
+  // the bags that a filter of A by c is pushed into, with its condition there
+  std::vector<std::pair<Node, Node>> visit{{A, c}};
+  std::set<std::pair<Node, Node>> visited;
+  while (!visit.empty())
+  {
+    auto [B, d] = visit.back();
+    visit.pop_back();
+    // only a membership, or an emptiness test that becomes one, makes one
+    if (!visited.emplace(B, d).second
+        || !expr::hasSubtermKinds({Kind::BAG_COUNT, Kind::BAG_FILTER}, d))
+    {
+      continue;
+    }
+    switch (B.getKind())
+    {
+      case Kind::BAG_FILTER: visit.emplace_back(B[1], d); break;
+      case Kind::BAG_SETOF:
+      case Kind::BAG_DIFFERENCE_SUBTRACT:
+      case Kind::BAG_DIFFERENCE_REMOVE: visit.emplace_back(B[0], d); break;
+      case Kind::BAG_INTER_MIN:
+      case Kind::BAG_UNION_DISJOINT:
+      case Kind::BAG_UNION_MAX:
+        visit.emplace_back(B[0], d);
+        visit.emplace_back(B[1], d);
+        break;
+      case Kind::BAG_MAP:
+      {
+        Node w = rowVariable(B.getType().getBagElementType());
+        Node v = rowVariable(B[1].getType().getBagElementType());
+        Node g = asLambda(B[0]);
+        if (g.getKind() != Kind::LAMBDA || bindsVariable(g[1], g[0][0])
+            || bindsVariable(d, v))
+        {
+          return true;
+        }
+        Node e = replace(g[1], g[0][0], v);
+        std::set<uint32_t> columns;
+        if (!readPositions(e, v, columns))
+        {
+          return true;
+        }
+        // d of the element that the map makes of v, and the same where no
+        // column of v is null, which another condition of the filter may say:
+        // that can turn an emptiness test or a count into a membership
+        Node dv = d_rewriter->rewrite(replace(d, w, e));
+        std::set<uint32_t> nullable;
+        for (uint32_t k : columns)
+        {
+          if (v.getType().getTupleTypes()[k].isNullable())
+          {
+            nullable.insert(k);
+          }
+        }
+        std::vector<Node> conjuncts;
+        Node known = d_rewriter->rewrite(assumeNonNull(dv, v, nullable));
+        known = d_rewriter->rewrite(normalizeEmptiness(known));
+        for (const Node& form : {dv, known})
+        {
+          if (form.getKind() == Kind::AND)
+          {
+            conjuncts.insert(conjuncts.end(), form.begin(), form.end());
+          }
+          else
+          {
+            conjuncts.push_back(form);
+          }
+        }
+        for (const Node& q : conjuncts)
+        {
+          // (not (>= (bag.count p M) 1)) stays a condition of the filter
+          if ((q.getKind() != Kind::NOT || q[0].getKind() != Kind::GEQ)
+              && hasMembership(q, v, columns))
+          {
+            return true;
+          }
+        }
+        visit.emplace_back(B[1], dv);
+        break;
+      }
+      default: break;
+    }
+  }
+  return false;
+}
+
+bool BagsRewriter::hasMembership(const Node& c,
+                                 const Node& v,
+                                 const std::set<uint32_t>& columns) const
+{
+  // each subterm once (see hasConditionedRow)
+  std::unordered_set<TNode> visited;
+  std::vector<TNode> visit{c};
+  while (!visit.empty())
+  {
+    TNode cur = visit.back();
+    visit.pop_back();
+    if (!visited.insert(cur).second)
+    {
+      continue;
+    }
+    switch (cur.getKind())
+    {
+      case Kind::GEQ:
+      {
+        std::set<uint32_t> probed;
+        if (cur[0].getKind() == Kind::BAG_COUNT
+            && (!readPositions(cur[0][0], v, probed)
+                || std::includes(probed.begin(),
+                                 probed.end(),
+                                 columns.begin(),
+                                 columns.end())))
+        {
+          return true;
+        }
+        break;
+      }
+      case Kind::NOT:
+      case Kind::AND:
+      case Kind::OR:
+      case Kind::EQUAL:
+      case Kind::ITE: visit.insert(visit.end(), cur.begin(), cur.end()); break;
+      default: break;
+    }
+  }
+  return false;
+}
+
+Node BagsRewriter::mergeTests(const Node& n) const
+{
+  // the result for each subterm, so that a shared one is visited once
+  std::unordered_map<Node, Node> merged;
+  std::function<Node(const Node&)> merge = [&](const Node& m) -> Node {
+    bool isTest = m.getKind() == Kind::ITE;
+    if (!isTest && (!m.getType().isBag() || m.getNumChildren() == 0))
+    {
+      return m;
+    }
+    auto it = merged.find(m);
+    if (it != merged.end())
+    {
+      return it->second;
+    }
+    std::vector<Node> children;
+    if (isTest)
+    {
+      std::set<Node> tests;
+      Node then = m;
+      while (then.getKind() == Kind::ITE && then[2] == m[2])
+      {
+        if (then[0].getKind() == Kind::AND)
+        {
+          tests.insert(then[0].begin(), then[0].end());
+        }
+        else
+        {
+          tests.insert(then[0]);
+        }
+        then = then[1];
+      }
+      children.push_back(
+          d_nm->mkAnd(std::vector<Node>(tests.begin(), tests.end())));
+      children.push_back(merge(then));
+      children.push_back(merge(m[2]));
+    }
+    else
+    {
+      if (m.getMetaKind() == kind::metakind::PARAMETERIZED)
+      {
+        children.push_back(m.getOperator());
+      }
+      for (const Node& child : m)
+      {
+        children.push_back(merge(child));
+      }
+    }
+    Node ret = d_nm->mkNode(m.getKind(), children);
+    merged[m] = ret;
+    return ret;
+  };
+  return merge(n);
+}
+
+Node BagsRewriter::settledForm(const Node& A) const
+{
+  Node n = d_rewriter->rewrite(normalizeEmptiness(originalForm(A)));
+  return expr::hasSubtermKind(Kind::ITE, n) ? mergeTests(n) : n;
+}
+
+bool BagsRewriter::hasConditionedRow(const Node& A)
+{
+  // each subterm once: a term that shares its subterms has many more paths
+  // than subterms
+  std::unordered_set<TNode> visited;
+  std::vector<TNode> visit{A};
+  while (!visit.empty())
+  {
+    TNode cur = visit.back();
+    visit.pop_back();
+    if (!visited.insert(cur).second)
+    {
+      continue;
+    }
+    switch (cur.getKind())
+    {
+      case Kind::BAG_MAKE:
+        if (!cur[1].isConst())
+        {
+          return true;
+        }
+        break;
+      case Kind::BAG_FILTER:
+      case Kind::BAG_MAP: visit.push_back(cur[1]); break;
+      case Kind::BAG_SETOF:
+      case Kind::BAG_DIFFERENCE_SUBTRACT:
+      case Kind::BAG_DIFFERENCE_REMOVE: visit.push_back(cur[0]); break;
+      case Kind::BAG_INTER_MIN:
+      case Kind::BAG_UNION_DISJOINT:
+      case Kind::BAG_UNION_MAX:
+        visit.push_back(cur[0]);
+        visit.push_back(cur[1]);
+        break;
+      case Kind::ITE:
+        visit.push_back(cur[1]);
+        visit.push_back(cur[2]);
+        break;
+      default: break;
+    }
+  }
+  return false;
+}
+
+Node BagsRewriter::addConditions(const Node& A, const Node& B) const
+{
+  if (hasConditionedRow(A))
+  {
+    return A;
+  }
+  Node w = rowVariable(A.getType().getBagElementType());
+  // the conditions of the elements w of C, in original form (see originalForm)
+  auto conditions = [&](const Node& C) {
+    std::set<Node> cs, ret;
+    elementConditions(C, w, cs);
+    for (const Node& c : cs)
+    {
+      ret.insert(originalForm(d_rewriter->rewrite(c)));
+    }
+    return ret;
+  };
+  auto filter = [&](const Node& C, const std::vector<Node>& cs) {
+    Node p = mkLambda(w, d_nm->mkAnd(cs));
+    return d_rewriter->rewrite(d_nm->mkNode(Kind::BAG_FILTER, p, C));
+  };
+  std::set<Node> own = conditions(A);
+  std::unordered_set<Node> symbols;
+  expr::getSymbols(originalForm(A), symbols);
+  std::vector<Node> missing, memberships;
+  for (const Node& c : conditions(B))
+  {
+    if (own.count(c) > 0)
+    {
+      continue;
+    }
+    // whether c reads a table, and whether it reads one that A reads
+    bool readsTable = false;
+    bool readsTableOfA = false;
+    std::unordered_set<Node> cs;
+    expr::getSymbols(c, cs);
+    for (const Node& s : cs)
+    {
+      bool isTable = s.getType().isBag();
+      readsTable = readsTable || isTable;
+      readsTableOfA = readsTableOfA || (isTable && symbols.count(s) > 0);
+    }
+    if (c.getKind() == Kind::GEQ && c[0].getKind() == Kind::BAG_COUNT
+        && readsTable && !readsTableOfA)
+    {
+      memberships.push_back(c);
+    }
+    else if (!mayBecomeIntersection(A, c))
+    {
+      missing.push_back(c);
+    }
+  }
+  // the filter by one condition can make another one show up in a new form, so
+  // that it takes several rounds until a filter changes nothing
+  Node ret = A;
+  bool isSettled = missing.empty();
+  for (size_t i = 0; i < s_maxRounds && !isSettled; i++)
+  {
+    Node next = filter(ret, missing);
+    Node before = settledForm(ret);
+    Node after = settledForm(next);
+    isSettled = before == after;
+    ret = isSettled ? ret : next;
+  }
+  ret = isSettled ? ret : A;
+  return memberships.empty() ? ret : filter(ret, memberships);
 }
 
 BagsRewriteResponse BagsRewriter::postRewriteAll(TNode n)
@@ -3869,7 +4318,7 @@ BagsRewriteResponse BagsRewriter::postRewriteFold(const TNode& n) const
         Node acc = NodeManager::mkBoundVar("acc", tt);
         Node a0 = datatypes::TupleUtils::nthElementOfTuple(acc, 0);
         Node body = datatypes::TupleUtils::constructTupleFromElements(
-            tt, {l[1].substitute(TNode(a), TNode(a0))}, 0, 0);
+            tt, {replace(l[1], a, a0)}, 0, 0);
         Node f1 = d_nm->mkNode(Kind::LAMBDA,
                                d_nm->mkNode(Kind::BOUND_VAR_LIST, l[0][0], acc),
                                body);
@@ -3883,9 +4332,8 @@ BagsRewriteResponse BagsRewriter::postRewriteFold(const TNode& n) const
           Node f3 = e[0];
           Node acc3 = f3[0][1];
           Node a3 = NodeManager::mkBoundVar("acc", a.getType());
-          Node step = f3[1][0].substitute(
-              TNode(datatypes::TupleUtils::nthElementOfTuple(acc3, 0)),
-              TNode(a3));
+          Node step = replace(
+              f3[1][0], datatypes::TupleUtils::nthElementOfTuple(acc3, 0), a3);
           Node lambda =
               d_nm->mkNode(Kind::LAMBDA,
                            d_nm->mkNode(Kind::BOUND_VAR_LIST, f3[0][0], a3),
@@ -4039,7 +4487,7 @@ BagsRewriteResponse BagsRewriter::postRewriteFold(const TNode& n) const
         // its row, when the image does not read the accumulator variable
         // (see rewrites.h)
         Node y = g[0][0];
-        Node body = l[1].substitute(TNode(l[0][0]), TNode(g[1]));
+        Node body = replace(l[1], l[0][0], g[1]);
         // the map and Y are two bags, folded each in an order of its own: one
         // fold only for a step whose value no order changes
         if (!occursFree(g[1], l[0][1])
@@ -4254,8 +4702,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateIntegerSum(
     {
       if (k != j)
       {
-        cells.push_back(
-            f[1][k].substitute(from.begin(), from.end(), to.begin(), to.end()));
+        cells.push_back(replace(f[1][k], from, to));
         seeds.push_back(init[k]);
         continue;
       }
@@ -4396,6 +4843,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateUnionSplit(
   std::vector<int> owner(w, -1);
   std::vector<std::vector<size_t>> owners(w);
   std::vector<int> kind(w, -1);
+  std::set<uint32_t> copied;
   for (size_t q = 0; q < w; q++)
   {
     Node e = f[1][q];
@@ -4404,6 +4852,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateUnionSplit(
         && keys.count(datatypes::utils::indexOf(e.getOperator())))
     {
       owner[q] = -2;
+      copied.insert(datatypes::utils::indexOf(e.getOperator()));
       continue;
     }
     std::set<uint32_t> accRead;
@@ -4490,6 +4939,12 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateUnionSplit(
                : owners[q].size() == 1 ? static_cast<int>(owners[q][0])
                                        : -4;
   }
+  if (copied != keys)
+  {
+    // the parts are joined on the copies of the group columns: without a copy
+    // of one, groups that differ in it only would join
+    return BagsRewriteResponse(n, Rewrite::NONE);
+  }
   // the parts own columns, and have the same keys: the sets of their key
   // columns, the bag.setof of their projections onto them, are one term after
   // rewriting
@@ -4562,7 +5017,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateUnionSplit(
       at[m][q] = static_cast<int>(c);
       Node own = datatypes::TupleUtils::nthElementOfTuple(acc, q);
       Node own2 = datatypes::TupleUtils::nthElementOfTuple(acc2, c);
-      cells.push_back(f[1][q].substitute(TNode(own), TNode(own2)));
+      cells.push_back(replace(f[1][q], own, own2));
       seeds.push_back(init[q]);
     }
     Node body = datatypes::TupleUtils::constructTupleFromElements(
@@ -4919,7 +5374,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateUnionDisjointKeys(
           }
           for (const Node& d : cv)
           {
-            Node e = d.substitute(TNode(c[1 - sd]), TNode(c[sd]));
+            Node e = replace(d, c[1 - sd], c[sd]);
             if (e != d && !occursFree(e, w) && rewritesToFalse(e))
             {
               return true;
@@ -4957,7 +5412,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateUnionDisjointKeys(
       bool refuted = false;
       for (const Node& c : conds)
       {
-        Node v = c.substitute(from.begin(), from.end(), to.begin(), to.end());
+        Node v = replace(c, from, to);
         if (!occursFree(v, w) && rewritesToFalse(v))
         {
           refuted = true;
@@ -5048,7 +5503,9 @@ Node BagsRewriter::eagerAggregation(const Node& f,
     {
       B = B.getKind() == Kind::BAG_SETOF ? B[0] : B[1];
     }
-    return B.getKind() == Kind::TABLE_AGGREGATE;
+    // an aggregate, or the groups of one that TheoryBags::ppRewrite expanded
+    return B.getKind() == Kind::TABLE_AGGREGATE
+           || B.getKind() == Kind::TABLE_GROUP;
   };
   if (P.getKind() != Kind::LAMBDA || P[0].getNumChildren() != 1 || aggregated(X)
       || aggregated(Y) || !X.getType().getBagElementType().isTuple()
@@ -5101,12 +5558,12 @@ Node BagsRewriter::eagerAggregation(const Node& f,
     }
     if (inX)
     {
-      onX.push_back(c.substitute(rx.begin(), rx.end(), tx.begin(), tx.end()));
+      onX.push_back(replace(c, rx, tx));
       continue;
     }
     if (inY)
     {
-      onY.push_back(c.substitute(ry.begin(), ry.end(), ty.begin(), ty.end()));
+      onY.push_back(replace(c, ry, ty));
       continue;
     }
     if (c.getKind() == Kind::EQUAL && c[0].getKind() == Kind::APPLY_SELECTOR
@@ -5301,8 +5758,7 @@ Node BagsRewriter::eagerAggregation(const Node& f,
       f2.push_back(datatypes::TupleUtils::nthElementOfTuple(acc, q));
       t2.push_back(
           datatypes::TupleUtils::nthElementOfTuple(acc2, g.size() + c));
-      cells.push_back(
-          f[1][q].substitute(f2.begin(), f2.end(), t2.begin(), t2.end()));
+      cells.push_back(replace(f[1][q], f2, t2));
       seeds.push_back(init[q]);
     }
     // COUNT(*), the side's rows per group,
@@ -5325,7 +5781,7 @@ Node BagsRewriter::eagerAggregation(const Node& f,
       }
       for (Node& c : cells)
       {
-        c = c.substitute(o.begin(), o.end(), nn.begin(), nn.end());
+        c = replace(c, o, nn);
       }
       acc2 = acc3;
       Node valAcc =
@@ -5367,15 +5823,21 @@ Node BagsRewriter::eagerAggregation(const Node& f,
   Node AX = inner(false, atX, sx);
   Node AY = inner(true, atY, sy);
   // a keyed inner aggregate is a map of its table, AGGREGATE_KEYED (see
-  // keyedAggregateRows): rows of the same columns
-  for (Node* side : {&AX, &AY})
+  // keyedAggregateRows): rows of the same columns. With both keyed there is
+  // nothing to group before the join, and the rules that move maps out of a
+  // join would give back f over J. For SQL's
+  //   SELECT x.k, y.c, COUNT(DISTINCT x.a) FROM X x JOIN Y y ON x.a = y.a
+  //   GROUP BY x.k, y.c
+  // X and Y are sets, and the inner group columns are all of theirs. Nor is
+  // there anything to group in a bag of one row
+  Node rowsX = keyedAggregateRows(AX);
+  Node rowsY = keyedAggregateRows(AY);
+  if ((!rowsX.isNull() || hasOneRow(X)) && (!rowsY.isNull() || hasOneRow(Y)))
   {
-    Node rows = keyedAggregateRows(*side);
-    if (!rows.isNull())
-    {
-      *side = rows;
-    }
+    return Node::null();
   }
+  AX = rowsX.isNull() ? AX : rowsX;
+  AY = rowsY.isNull() ? AY : rowsY;
   size_t wax = AX.getType().getBagElementType().getTupleLength();
   Node product = d_nm->mkNode(Kind::TABLE_PRODUCT, AX, AY);
   Node pr = rowVariable(product.getType().getBagElementType());
@@ -5433,10 +5895,7 @@ Node BagsRewriter::eagerAggregation(const Node& f,
         // replaced (for MIN(x + 1) that would add 1 twice, and for a CASE over
         // a string column it would put a number where the string was)
         Node v = role[q] == EXT_X ? colX(atX[q]) : colY(atY[q]);
-        std::vector<Node> fr{args[q], own};
-        std::vector<Node> tt{v, own3};
-        cells.push_back(
-            e.substitute(fr.begin(), fr.end(), tt.begin(), tt.end()));
+        cells.push_back(replaceArgument(e, args[q], v, own, own3));
         break;
       }
       case SUM_X:
@@ -5463,10 +5922,7 @@ Node BagsRewriter::eagerAggregation(const Node& f,
                                        dt[si].getConstructor(),
                                        d_nm->mkNode(Kind::MULT, val, times))});
         // in place of the argument, as for EXT above
-        std::vector<Node> fr{args[q], own};
-        std::vector<Node> tt{m, own3};
-        cells.push_back(
-            e.substitute(fr.begin(), fr.end(), tt.begin(), tt.end()));
+        cells.push_back(replaceArgument(e, args[q], m, own, own3));
         break;
       }
       case CNT_X:
@@ -5491,11 +5947,28 @@ Node BagsRewriter::eagerAggregation(const Node& f,
         }
         Node valAcc =
             d_nm->mkNode(Kind::APPLY_SELECTOR, dt[si][0].getSelector(), own3);
-        cells.push_back(d_nm->mkNode(Kind::APPLY_CONSTRUCTOR,
-                                     dt[si].getConstructor(),
-                                     d_nm->mkNode(Kind::ADD, valAcc, by)));
+        Node counted = d_nm->mkNode(Kind::APPLY_CONSTRUCTOR,
+                                    dt[si].getConstructor(),
+                                    d_nm->mkNode(Kind::ADD, valAcc, by));
+        if (role[q] == STAR && e.getKind() == Kind::ITE)
+        {
+          // a count under a condition that reads no column of the row, as in
+          // COUNT(CASE WHEN p THEN 1 END) for a constant p: all rows count, or
+          // none
+          counted = e[1] == own ? d_nm->mkNode(Kind::ITE, e[0], own3, counted)
+                                : d_nm->mkNode(Kind::ITE, e[0], counted, own3);
+        }
+        cells.push_back(counted);
         break;
       }
+    }
+  }
+  for (const Node& c : cells)
+  {
+    // the row of f is gone: every read of it must have been replaced
+    if (occursFree(c, xr) || occursFree(c, acc))
+    {
+      return Node::null();
     }
   }
   Node body = datatypes::TupleUtils::constructTupleFromElements(
@@ -5515,6 +5988,34 @@ Node BagsRewriter::eagerAggregation(const Node& f,
   out.push_back(d_nm->mkNode(
       Kind::SEXPR, keyPos.empty() ? std::vector<Node>{d_zero} : keyPos));
   return d_nm->mkNode(Kind::SEXPR, out);
+}
+
+bool BagsRewriter::hasOneRow(const Node& B)
+{
+  // each subterm once (see hasConditionedRow)
+  std::unordered_set<TNode> visited;
+  std::vector<TNode> visit{B};
+  while (!visit.empty())
+  {
+    TNode cur = visit.back();
+    visit.pop_back();
+    if (!visited.insert(cur).second)
+    {
+      continue;
+    }
+    switch (cur.getKind())
+    {
+      case Kind::BAG_EMPTY:
+      case Kind::BAG_MAKE: break;
+      case Kind::BAG_FILTER: visit.push_back(cur[1]); break;
+      case Kind::ITE:
+        visit.push_back(cur[1]);
+        visit.push_back(cur[2]);
+        break;
+      default: return false;
+    }
+  }
+  return true;
 }
 
 BagsRewriteResponse BagsRewriter::rewriteAggregateOverJoin(const TNode& n) const
@@ -5664,8 +6165,7 @@ BagsRewriteResponse BagsRewriter::rewriteProductAggregateColumns(
       {
         if (k != q)
         {
-          cells.push_back(f[1][k].substitute(
-              from.begin(), from.end(), to.begin(), to.end()));
+          cells.push_back(replace(f[1][k], from, to));
           seeds.push_back(A[1][k]);
         }
       }
@@ -5704,8 +6204,7 @@ BagsRewriteResponse BagsRewriter::rewriteProductAggregateColumns(
           nn.push_back(datatypes::TupleUtils::nthElementOfTuple(
               r2, k < pos ? k : k - 1));
         }
-        return mkLambda(
-            r2, lambda[1].substitute(o.begin(), o.end(), nn.begin(), nn.end()));
+        return mkLambda(r2, replace(lambda[1], o, nn));
       };
       Node input =
           P.isNull() ? prod : d_nm->mkNode(Kind::BAG_FILTER, remap(P), prod);
@@ -5745,7 +6244,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateDuplicateColumn(
       }
       TypeNode pType = f[1][p].getType();
       TypeNode qType = f[1][q].getType();
-      if (pType != qType || f[1][q].substitute(TNode(oq), TNode(op)) != f[1][p])
+      if (pType != qType || replace(f[1][q], oq, op) != f[1][p])
       {
         continue;
       }
@@ -5783,8 +6282,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateDuplicateColumn(
       {
         if (k != q)
         {
-          cells.push_back(f[1][k].substitute(
-              from.begin(), from.end(), to.begin(), to.end()));
+          cells.push_back(replace(f[1][k], from, to));
           seeds.push_back(init[k]);
         }
       }
@@ -6172,8 +6670,7 @@ BagsRewriteResponse BagsRewriter::postRewriteAggregate(const TNode& n) const
         // (f e i), the body of f with t := e and acc := i
         std::vector<Node> from{f[0][0], f[0][1]};
         std::vector<Node> to{n[2][0], n[1]};
-        Node row =
-            f[1].substitute(from.begin(), from.end(), to.begin(), to.end());
+        Node row = replace(f[1], from, to);
         Node ret = d_nm->mkNode(Kind::BAG_MAKE, row, m);
         return BagsRewriteResponse(ret, Rewrite::AGGREGATE_ONE_ROW);
       }
@@ -6329,12 +6826,23 @@ BagsRewriteResponse BagsRewriter::postRewriteProduct(const TNode& n) const
   // PRODUCT_SWAP: the factors of a right-nested product in one order,
   // (table.product A (table.product B C)) with B < A becomes a column
   // permutation of (table.product B (table.product A C)), see
-  // rewriteProductSwap
+  // rewriteProductSwap. The order is by node id. A factor that reads the row t
+  // of a lambda around the product gets another id when t is renamed, and the
+  // name of t depends on the order of the factors (see canonicalLambda), so the
+  // alpha key stands for such a factor
+  auto id = [&](const Node& F) {
+    return (expr::hasFreeVar(F) ? alphaKey(F) : F).getId();
+  };
   Node first = n[0];
   Node second = n[1].getKind() == Kind::TABLE_PRODUCT ? n[1][0] : n[1];
-  if (second < first && first.getKind() != Kind::TABLE_PRODUCT)
+  if (first.getKind() != Kind::TABLE_PRODUCT)
   {
-    return rewriteProductSwap(n);
+    uint64_t firstId = id(first);
+    uint64_t secondId = id(second);
+    if (secondId < firstId)
+    {
+      return rewriteProductSwap(n);
+    }
   }
   return BagsRewriteResponse(n, Rewrite::NONE);
 }
@@ -6441,26 +6949,104 @@ BagsRewriteResponse BagsRewriter::rewriteProductSwap(const TNode& n) const
 // when they build a lambda over the rows of a bag. There is one such
 // variable per sort: every call with (Tuple Int Int) returns the same
 // variable row_N : (Tuple Int Int), where N is the node id of the constant
-// (as bag.empty (Bag (Tuple Int Int))). So two lambdas that the rules build
-// for the same operation, as
+// (as bag.empty (Bag (Tuple Int Int))), unless a lambda around the term that
+// the rules are applied to binds row_N (see unusedVariable). So two lambdas
+// that the rules build for the same operation, as
 //   (lambda ((row_N (Tuple Int Int))) ((_ tuple.project 1 0) row_N))
 // for the same projection, are one node, and purification turns them into
 // one function symbol. Any sort works, not only a tuple sort (lambdaOf
 // passes the argument sort of any function).
 Node BagsRewriter::rowVariable(TypeNode tupleType) const
 {
-  // The empty bag of the row sort is a constant that only this sort has; the
-  // variable is cached on the role "row" and that key (see mkRewriterVar).
-  Node key = d_nm->mkConst(EmptyBag(d_nm->mkBagType(tupleType)));
-  return mkRewriterVar(
-      d_nm, "row", key, "row_" + std::to_string(key.getId()), tupleType);
+  return unusedVariable("row", "row_", tupleType);
+}
+
+Node BagsRewriter::unusedVariable(const char* role,
+                                  const std::string& prefix,
+                                  TypeNode type) const
+{
+  // The empty bag of the sort is a constant that only this sort has; the
+  // variable is cached on the role and that key (see mkRewriterVar).
+  Node key = d_nm->mkConst(EmptyBag(d_nm->mkBagType(type)));
+  std::string name = prefix + std::to_string(key.getId());
+  Node v = mkRewriterVar(d_nm, role, key, name, type);
+  for (size_t k = 1; isOuterVariable(v); k++)
+  {
+    Node cache = d_nm->mkNode(Kind::SEXPR, key, d_nm->mkConstInt(Rational(k)));
+    v = mkRewriterVar(d_nm, role, cache, name + "_" + std::to_string(k), type);
+  }
+  return v;
+}
+
+bool BagsRewriter::isOuterVariable(const Node& v) const
+{
+  if (d_outerOf != d_current)
+  {
+    d_outerOf = d_current;
+    d_outer.clear();
+    if (!d_current.isNull())
+    {
+      expr::getFreeVariables(d_current, d_outer);
+    }
+  }
+  return d_outer.find(v) != d_outer.end();
+}
+
+Node BagsRewriter::renameBinders(Node n,
+                                 const std::unordered_set<Node>& vars) const
+{
+  // The new variable of a lambda depends on that lambda only, since every call
+  // passes d_zero. It can be in vars itself, from an earlier call, so this
+  // repeats until no binder is left to rename.
+  Node previous;
+  while (n != previous)
+  {
+    previous = n;
+    n = ElimShadowNodeConverter(d_nm, d_zero, vars).convert(n);
+  }
+  return n;
+}
+
+Node BagsRewriter::replace(const Node& n,
+                           const std::vector<Node>& from,
+                           const std::vector<Node>& to) const
+{
+  Assert(from.size() == to.size());
+  if (!expr::hasClosure(n))
+  {
+    return n.substitute(from.begin(), from.end(), to.begin(), to.end());
+  }
+  std::unordered_set<Node> vars;
+  for (size_t i = 0, size = from.size(); i < size; i++)
+  {
+    expr::getFreeVariables(from[i], vars);
+    expr::getFreeVariables(to[i], vars);
+  }
+  Node renamed = renameBinders(n, vars);
+  // a term from[i] with a lambda in it is renamed as it is in n
+  std::vector<Node> source;
+  for (const Node& f : from)
+  {
+    source.push_back(expr::hasClosure(f) ? renameBinders(f, vars) : f);
+  }
+  Node ret =
+      renamed.substitute(source.begin(), source.end(), to.begin(), to.end());
+  // n has none of the terms from: also keep the names of its variables
+  return ret == renamed ? n : ret;
+}
+
+Node BagsRewriter::replace(const Node& n,
+                           const Node& from,
+                           const Node& to) const
+{
+  return replace(n, std::vector<Node>{from}, std::vector<Node>{to});
 }
 
 // Whether some closure in body (a lambda, a quantifier, or any other binder,
 // body itself included) has var among its bound variables. It says nothing
-// about free occurrences of var. Callers test it before they substitute for
-// var in body, because Node::substitute is syntactic: it would also replace
-// the occurrences of var that such an inner closure binds. For
+// about free occurrences of var. Callers test it beside readPositions, which
+// takes the occurrences of var that such an inner closure binds for reads of
+// the row too. For
 // t : (Tuple Int Int) and X : (Bag (Tuple Int Int)), it is true for the body
 //   (>= (bag.count ((_ tuple.project 0) t)
 //                  (bag.map (lambda ((t (Tuple Int Int)))
@@ -6529,19 +7115,30 @@ bool BagsRewriter::occursFree(const Node& n, const Node& v) const
 //   (lambda ((t (Tuple Int Int))) true),
 // is a function array constant, and asLambda returns this lambda again (with
 // a bound variable that FunctionConst::toLambda chooses).
+// A variable of f that a lambda around the current term binds too is renamed
+// (see renameBinders): the rules put conditions and columns from elsewhere in
+// the term into f's body, and these may read the row of the lambda around it.
 Node BagsRewriter::asLambda(const Node& f) const
 {
+  Node l = f;
   if (f.getKind() == Kind::FUNCTION_ARRAY_CONST)
   {
     // toLambda returns the null node when it cannot convert f; f is then
     // returned unchanged.
     Node lambda = uf::FunctionConst::toLambda(f);
-    if (!lambda.isNull())
+    l = lambda.isNull() ? f : lambda;
+  }
+  if (l.getKind() == Kind::LAMBDA)
+  {
+    for (const Node& v : l[0])
     {
-      return lambda;
+      if (isOuterVariable(v))
+      {
+        return renameBinders(l, d_outer);
+      }
     }
   }
-  return f;
+  return l;
 }
 
 // Returns the application (fn x) beta-reduced, i.e. the body of the lambda
@@ -6596,14 +7193,13 @@ Node BagsRewriter::applyFunction(const Node& fn, const Node& x) const
 // it is (t, (tuple ((_ tuple.select 1) t))). For any other f, as a declared
 // function h : (-> (Tuple Int Int) (Tuple Int)), it is (row_N, (h row_N)),
 // with row_N the row variable of the argument sort (see rowVariable): f is
-// then read as (lambda ((row_N (Tuple Int Int))) (h row_N)). f is not read
-// through asLambda, so a function array constant also takes the second form;
-// the rewriter beta-reduces such an application later.
+// then read as (lambda ((row_N (Tuple Int Int))) (h row_N)).
 std::pair<Node, Node> BagsRewriter::lambdaOf(const Node& f) const
 {
-  if (f.getKind() == Kind::LAMBDA && f[0].getNumChildren() == 1)
+  Node l = asLambda(f);
+  if (l.getKind() == Kind::LAMBDA && l[0].getNumChildren() == 1)
   {
-    return std::make_pair(f[0][0], f[1]);
+    return std::make_pair(l[0][0], l[1]);
   }
   // f has a function sort (-> T R): its variable has the sort T.
   TypeNode domain = f.getType().getArgTypes()[0];
@@ -7003,15 +7599,15 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateOfMap(const TNode& n) const
 {
   // Unlike FILTER_MAP, this rule does not test the higher-order flag: its new
   // lambda replaces the lambda f that the term already has.
-  // f, the step, must be a lambda of a row and an accumulator (it is not
-  // read through asLambda), and g, the map's function, a lambda whose body
-  // builds a tuple (tuple c0 .. cm), so that column k of a row of the map is
-  // the term ck.
-  Node f = n[0];
+  // f, the step, must be a lambda of a row and an accumulator (not a function
+  // array constant), and g, the map's function, a lambda whose body builds a
+  // tuple (tuple c0 .. cm), so that column k of a row of the map is the term
+  // ck.
+  Node f = asLambda(n[0]);
   Node i = n[1];
   Node g = asLambda(n[2][0]);
   Node X = n[2][1];
-  if (f.getKind() != Kind::LAMBDA || f[0].getNumChildren() != 2
+  if (n[0].getKind() != Kind::LAMBDA || f[0].getNumChildren() != 2
       || g.getKind() != Kind::LAMBDA || g[0].getNumChildren() != 1
       || g[1].getKind() != Kind::APPLY_CONSTRUCTOR || !g[1].getType().isTuple())
   {
@@ -7094,15 +7690,13 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateOfMap(const TNode& n) const
   Node x = rowVariable(rowType);
   Node y = f[0][1];
   Node gx = applyFunction(n[2][0], x);
-  // Give up when computing (g x) would capture a variable (gx is null), when
-  // a closure in f's body binds x (the copies of gx under it would refer to
-  // that closure's variable), or when x is f's accumulator y itself, which
-  // the new lambda would bind twice.
-  if (gx.isNull() || bindsVariable(f[1], x) || x == y)
+  // Give up when computing (g x) would capture a variable (gx is null), or
+  // when x is f's accumulator y itself, which the new lambda would bind twice.
+  if (gx.isNull() || x == y)
   {
     return BagsRewriteResponse(n, Rewrite::NONE);
   }
-  Node body = f[1].substitute(TNode(f[0][0]), TNode(gx));
+  Node body = replace(f[1], f[0][0], gx);
   Node lambda = d_nm->mkNode(
       Kind::LAMBDA, d_nm->mkNode(Kind::BOUND_VAR_LIST, x, y), body);
   // ((_ table.aggr JK) new step i X)
@@ -7291,7 +7885,7 @@ bool BagsRewriter::orderIndependentStep(const Node& f,
       // own replaced by a fresh variable mark, acc must no longer occur free
       // in e. A column that reads another component of acc is rejected.
       Node mark = NodeManager::mkBoundVar("own", own.getType());
-      if (occursFree(e.substitute(TNode(own), TNode(mark)), acc))
+      if (occursFree(replace(e, own, mark), acc))
       {
         return false;
       }
@@ -7447,7 +8041,7 @@ Node BagsRewriter::keyedAggregateRows(const Node& A) const
   // f's row variable t = f[0][0] stays and becomes the variable of the map's
   // lambda. Two rows with equal results give that result twice, in the map as
   // in A, since table.aggr maps the groups to their folds with bag.map.
-  Node body = f[1].substitute(TNode(f[0][1]), TNode(A[1]));
+  Node body = replace(f[1], f[0][1], A[1]);
   return d_nm->mkNode(Kind::BAG_MAP, mkLambda(f[0][0], body), A[2]);
 }
 
@@ -7457,7 +8051,10 @@ BagsRewriteResponse BagsRewriter::rewriteFilterOfAggregate(const TNode& n) const
   // f copies a group column filters the groups by their keys, which is
   // filtering the rows of X by the same columns before grouping: every group is
   // kept or dropped whole (see rewrites.h). When no row of X passes the moved
-  // conjuncts, both sides are empty.
+  // conjuncts, both sides are empty. A conjunct that also reads an enclosing
+  // row of X's sort stays: a filter that looks for a row (k v) of X among the
+  // groups, by one equation for k and one for v, has to keep both to become a
+  // membership (see rewriteEmptyFilter).
   Node p = asLambda(n[0]);
   Node aggr = n[1];
   Node f = asLambda(aggr[0]);
@@ -7503,6 +8100,7 @@ BagsRewriteResponse BagsRewriter::rewriteFilterOfAggregate(const TNode& n) const
   {
     conjuncts.push_back(p[1]);
   }
+  TypeNode rowType = X.getType().getBagElementType();
   std::vector<Node> onKeys, rest;
   for (const Node& c : conjuncts)
   {
@@ -7511,6 +8109,15 @@ BagsRewriteResponse BagsRewriter::rewriteFilterOfAggregate(const TNode& n) const
     for (uint32_t pos : positions)
     {
       if (!copies.count(pos))
+      {
+        keysOnly = false;
+      }
+    }
+    std::unordered_set<Node> variables;
+    expr::getFreeVariables(c, variables);
+    for (const Node& v : variables)
+    {
+      if (v != r && v.getType() == rowType)
       {
         keysOnly = false;
       }
@@ -7524,7 +8131,6 @@ BagsRewriteResponse BagsRewriter::rewriteFilterOfAggregate(const TNode& n) const
   // the predicate on a row of X: the result row whose key positions are the
   // row's key columns and whose other positions are the initial values, which
   // the conjuncts do not read
-  TypeNode rowType = X.getType().getBagElementType();
   Node x = rowVariable(rowType);
   std::vector<Node> elems;
   for (size_t q = 0, m = f[1].getNumChildren(); q < m; q++)
@@ -7543,7 +8149,7 @@ BagsRewriteResponse BagsRewriter::rewriteFilterOfAggregate(const TNode& n) const
   {
     return BagsRewriteResponse(n, Rewrite::NONE);
   }
-  Node onX = keysBody.substitute(TNode(r), TNode(row));
+  Node onX = replace(keysBody, r, row);
   Node filteredX = d_nm->mkNode(Kind::BAG_FILTER, mkLambda(x, onX), X);
   std::vector<Node> children{aggr.getOperator(), f, i, filteredX};
   Node ret = d_nm->mkNode(Kind::TABLE_AGGREGATE, children);
@@ -7722,16 +8328,13 @@ BagsRewriteResponse BagsRewriter::postRewriteGroup(const TNode& n) const
 // variable per sort S of the accumulator, so that two steps built the same way
 // are one node. It is named accrow_N, N the id of the node
 // (as bag.empty (Bag S)) that it is cached on. Like rowVariable, it comes from
-// mkRewriterVar, here with the role "accumulator", which keeps it apart from
+// unusedVariable, here with the role "accumulator", which keeps it apart from
 // the row variable of the same sort: for S = (Tuple Int Int) the accumulator
 // is accrow_N and the row variable is row_N, with the same N, and they are
 // two variables, so a lambda can bind both.
 Node BagsRewriter::accumulatorVariable(TypeNode type) const
 {
-  // the key (as bag.empty (Bag S)) is a node that depends only on S
-  Node key = d_nm->mkConst(EmptyBag(d_nm->mkBagType(type)));
-  return mkRewriterVar(
-      d_nm, "accumulator", key, "accrow_" + std::to_string(key.getId()), type);
+  return unusedVariable("accumulator", "accrow_", type);
 }
 
 // The alpha key of the lambda f: a node that is the same for two lambdas that
@@ -8103,8 +8706,11 @@ Node BagsRewriter::simplifyIteSame(const Node& body) const
 // for the same N. First, f's body is simplified (see simplifyIteSame), so that
 // (ite (= a b) b a) in it is a. Two lambdas one inside the other have
 // different keys, as the key of the outer one holds the converted inner one,
-// so canonical names never shadow each other. The key does not change when a
-// lambda inside or around f is renamed, so renaming terminates.
+// so lambdas named by this function do not shadow each other. A substitution
+// into a named lambda can still put a lambda of the same name inside it; the
+// lambda rewriter then renames both (see TheoryUfRewriter::rewriteLambda). The
+// key does not change when a lambda inside or around f is renamed, so renaming
+// terminates.
 Node BagsRewriter::canonicalLambda(const Node& f) const
 {
   Assert(f.getKind() == Kind::LAMBDA);
@@ -8260,9 +8866,9 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateSortOutput(
       // column gives the same node
       Node own = datatypes::TupleUtils::nthElementOfTuple(y, q);
       Node v = NodeManager::mkBoundVar("v", own.getType());
-      Node step = d_nm->mkNode(Kind::LAMBDA,
-                               {d_nm->mkNode(Kind::BOUND_VAR_LIST, x, v),
-                                c.substitute(TNode(own), TNode(v))});
+      Node step = d_nm->mkNode(
+          Kind::LAMBDA,
+          {d_nm->mkNode(Kind::BOUND_VAR_LIST, x, v), replace(c, own, v)});
       Node key = d_nm->mkNode(Kind::SEXPR, alphaKey(step), i[q]);
       order.push_back({{1, key.getId()}, q});
     }
@@ -8321,7 +8927,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateSortOutput(
   }
   Node unsortedAcc = datatypes::TupleUtils::constructTupleFromElements(
       oldType, oldAcc, 0, m - 1);
-  Node body = f[1].substitute(TNode(y), TNode(unsortedAcc));
+  Node body = replace(f[1], y, unsortedAcc);
   // Column q of the new step and of the new initial value is column sigma[q]
   // of the old ones. Over the rows of a group, the new accumulator is then
   // always the old one with its columns sorted, so the new fold computes the
@@ -8432,7 +9038,7 @@ BagsRewriteResponse BagsRewriter::rewriteFoldOfTuple(const TNode& n) const
     // the step of fold k: e_k with ((_ tuple.select k) acc) read as a; the
     // checks above leave no other occurrence of acc, and this one makes sure
     Node selected = datatypes::TupleUtils::nthElementOfTuple(acc, k);
-    Node step = body[k].substitute(TNode(selected), TNode(a));
+    Node step = replace(body[k], selected, a);
     if (expr::hasSubterm(step, acc))
     {
       return BagsRewriteResponse(n, Rewrite::NONE);
@@ -8942,10 +9548,9 @@ BagsRewriteResponse BagsRewriter::rewriteSemiJoin(const TNode& n,
                   ? d_nm->mkConst(true)
                   : (onA.size() == 1 ? onA[0] : d_nm->mkNode(Kind::AND, onA));
     Node pAB = onAB.size() == 1 ? onAB[0] : d_nm->mkNode(Kind::AND, onAB);
-    pA = pA.substitute(from.begin(), from.end(), to.begin(), to.end());
-    pAB = pAB.substitute(from.begin(), from.end(), to.begin(), to.end());
-    Node fBody =
-        f[1].substitute(fFrom.begin(), fFrom.end(), fTo.begin(), fTo.end());
+    pA = replace(pA, from, to);
+    pAB = replace(pAB, from, to);
+    Node fBody = replace(f[1], fFrom, fTo);
     if (occursFree(pA, pt) || occursFree(pAB, pt) || occursFree(fBody, ft)
         || occursFree(pA, b) || occursFree(fBody, b))
     {
@@ -9028,8 +9633,8 @@ BagsRewriteResponse BagsRewriter::rewriteMapSplitClosed(const TNode& n) const
     return BagsRewriteResponse(n, Rewrite::NONE);
   }
   Node X = n[1];
-  Node yes = body.substitute(TNode(c), TNode(d_nm->mkConst(true)));
-  Node no = body.substitute(TNode(c), TNode(d_nm->mkConst(false)));
+  Node yes = replace(body, c, d_nm->mkConst(true));
+  Node no = replace(body, c, d_nm->mkConst(false));
   Node a = d_nm->mkNode(
       Kind::BAG_MAP,
       {mkLambda(t, yes), d_nm->mkNode(Kind::BAG_FILTER, mkLambda(t, c), X)});
@@ -9195,8 +9800,7 @@ Node BagsRewriter::rewriteEmptyFilter(const Node& F) const
       }
       if (onKeys && !positions.empty())
       {
-        Node moved =
-            c.substitute(from.begin(), from.end(), to.begin(), to.end());
+        Node moved = replace(c, from, to);
         if (!occursFree(moved, sv))
         {
           outer.push_back(moved);
@@ -9539,7 +10143,11 @@ Node BagsRewriter::normalizeEmptiness(const Node& body) const
   // EQ_EMPTY_FILTER_DECORRELATE: the emptiness atoms of body outside of any
   // binder inside it, replaced by emptinessAtom; those under an inner binder
   // belong to that lambda's own filter or map, which does the same when it
-  // is rewritten
+  // is rewritten. body is the body of a lambda that a rule has opened, so the
+  // row of that lambda is a row around the atoms here, which a new row variable
+  // must not be (see unusedVariable)
+  Node outer = d_current;
+  d_current = body;
   std::unordered_map<TNode, Node> cache;
   std::vector<TNode> todo{body};
   while (!todo.empty())
@@ -9590,6 +10198,7 @@ Node BagsRewriter::normalizeEmptiness(const Node& body) const
     }
     cache[n] = changed ? d_nm->mkNode(n.getKind(), children) : Node(n);
   }
+  d_current = outer;
   return cache[body];
 }
 
@@ -9766,7 +10375,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateDeadColumns(
             datatypes::TupleUtils::nthElementOfTuple(to, newIndex[q]));
       }
     }
-    return body.substitute(from.begin(), from.end(), into.begin(), into.end());
+    return replace(body, from, into);
   };
   // Phase 5, the smaller step and initial value: the e_q and i_q of the
   // kept columns, each e_q reading acc2 in place of acc. In the example,
@@ -9890,9 +10499,8 @@ Node BagsRewriter::readFixed(const Node& body,
                              const Node& var,
                              const std::map<uint32_t, Node>& fixed) const
 {
-  // Nothing to replace for an empty map. When a lambda inside body binds
-  // var again, the reads of that inner variable are not reads of the row,
-  // and the substitution below would replace them too; body is then kept
+  // Nothing to replace for an empty map. body is also kept when a lambda
+  // inside it binds var again
   if (fixed.empty() || bindsVariable(body, var))
   {
     return body;
@@ -9903,7 +10511,7 @@ Node BagsRewriter::readFixed(const Node& body,
     from.push_back(datatypes::TupleUtils::nthElementOfTuple(var, fc.first));
     to.push_back(fc.second);
   }
-  return body.substitute(from.begin(), from.end(), to.begin(), to.end());
+  return replace(body, from, to);
 }
 
 BagsRewriteResponse BagsRewriter::rewriteAggregateConstantColumns(
@@ -9971,8 +10579,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateConstantColumns(
     }
     for (const std::pair<const uint32_t, uint32_t>& c : at)
     {
-      cells[c.second] = f[1][c.first].substitute(
-          from.begin(), from.end(), to.begin(), to.end());
+      cells[c.second] = replace(f[1][c.first], from, to);
       seeds[c.second] = n[1][c.first];
     }
     Node body = datatypes::TupleUtils::constructTupleFromElements(
@@ -10097,10 +10704,14 @@ int BagsRewriter::columnOf(const Node& arg, const Node& row) const
   // step reads a column that is never null
   Node a = arg;
   if (a.getKind() == Kind::APPLY_CONSTRUCTOR && a.getNumChildren() == 1
-      && a[0].getKind() == Kind::APPLY_SELECTOR
-      && a[0][0].getType() == a.getType())
+      && a[0].getKind() == Kind::APPLY_SELECTOR)
   {
-    a = a[0][0];
+    TypeNode innerType = a[0][0].getType();
+    TypeNode outerType = a.getType();
+    if (innerType == outerType)
+    {
+      a = a[0][0];
+    }
   }
   if (a.getKind() != Kind::APPLY_SELECTOR || a[0] != row
       || !row.getType().isTuple())
@@ -10108,6 +10719,38 @@ int BagsRewriter::columnOf(const Node& arg, const Node& row) const
     return -1;
   }
   return static_cast<int>(datatypes::utils::indexOf(a.getOperator()));
+}
+
+Node BagsRewriter::replaceArgument(const Node& step,
+                                   const Node& arg,
+                                   const Node& newArg,
+                                   const Node& acc,
+                                   const Node& newAcc) const
+{
+  std::vector<Node> from{arg, acc}, to{newArg, newAcc};
+  if (arg.getKind() == Kind::APPLY_CONSTRUCTOR && arg.getNumChildren() == 1)
+  {
+    // an argument (nullable.some v) may be read as v, and as i when v is
+    // (to_real i)
+    const DType& dt = newArg.getType().getDType();
+    size_t someIndex = dt[0].getNumArgs() == 1 ? 0 : 1;
+    Node value = d_nm->mkNode(
+        Kind::APPLY_SELECTOR, dt[someIndex][0].getSelector(), newArg);
+    from.push_back(arg[0]);
+    to.push_back(value);
+    if (arg[0].getKind() == Kind::TO_REAL)
+    {
+      from.push_back(arg[0][0]);
+      to.push_back(value);
+    }
+  }
+  return replace(step, from, to);
+}
+
+bool BagsRewriter::readsAccumulator(const Node& n, const Node& acc)
+{
+  return expr::hasSubterm(n,
+                          acc.getKind() == Kind::APPLY_SELECTOR ? acc[0] : acc);
 }
 
 int BagsRewriter::nullAwareStepKind(const Node& step,
@@ -10121,9 +10764,10 @@ int BagsRewriter::nullAwareStepKind(const Node& step,
   // with C combining A and acc, or (ite (= .. acc) A C) for an A never null:
   // the step of SQL's SUM, MIN or MAX, which skips nulls and is null over no
   // value. Returns 0 for a sum, 1 for a minimum, 2 for a maximum, -1 for
-  // anything else; arg is set to A. Which one C is, is decided by evaluating
-  // C at two points, A = (nullable.some 2) with acc = (nullable.some 3) and
-  // the other way round: a sum gives 5 both times, a minimum 2, a maximum 3
+  // anything else; arg is set to A. Which one C is, is decided by rewriting C
+  // over (nullable.some a) for A and (nullable.some b) for acc, and comparing
+  // it with (nullable.some (+ a b)) and with the ways to write a minimum and a
+  // maximum of the two
   if (step.getKind() != Kind::ITE || step[0].getKind() != Kind::EQUAL)
   {
     return -1;
@@ -10148,7 +10792,8 @@ int BagsRewriter::nullAwareStepKind(const Node& step,
     A = step[1];
     inner = step;
   }
-  if (A.isNull() || inner[0].getKind() != Kind::EQUAL || inner[1] != A)
+  if (A.isNull() || inner[0].getKind() != Kind::EQUAL || inner[1] != A
+      || readsAccumulator(A, acc))
   {
     return -1;
   }
@@ -10169,7 +10814,6 @@ int BagsRewriter::nullAwareStepKind(const Node& step,
   {
     return -1;
   }
-  // evaluate the combination at two points
   const DType& dt = A.getType().getDType();
   if (dt.getNumConstructors() != 2)
   {
@@ -10182,51 +10826,69 @@ int BagsRewriter::nullAwareStepKind(const Node& step,
   {
     return -1;
   }
-  Node someOp = dt[someIndex].getConstructor();
-  auto value = [&](int k) {
-    Node c = valueType.isInteger() ? d_nm->mkConstInt(Rational(k))
-                                   : d_nm->mkConstReal(Rational(k));
-    return d_nm->mkNode(Kind::APPLY_CONSTRUCTOR, someOp, c);
-  };
-  auto raw = [&](int k) {
-    return valueType.isInteger() ? d_nm->mkConstInt(Rational(k))
-                                 : d_nm->mkConstReal(Rational(k));
-  };
-  auto at = [&](int a, int b) {
-    Node e = inner[2].substitute(TNode(A), TNode(value(a)));
-    if (A.getKind() == Kind::APPLY_CONSTRUCTOR && A.getNumChildren() == 1)
-    {
-      // the value of a (nullable.some v) argument, read as v, and of an
-      // integer v read as a real, (to_real v), which arithmetic reads as v
-      e = e.substitute(TNode(A[0]), TNode(raw(a)));
-      if (A[0].getKind() == Kind::TO_REAL)
-      {
-        e = e.substitute(TNode(A[0][0]), TNode(d_nm->mkConstInt(Rational(a))));
-      }
-    }
-    e = e.substitute(TNode(acc), TNode(value(b)));
-    return d_rewriter->rewrite(e);
-  };
   if (d_rewriter == nullptr)
   {
     return -1;
   }
-  Node e23 = at(2, 3);
-  Node e32 = at(3, 2);
-  if (e23 == value(5) && e32 == value(5))
+  // C over two placeholders, a for the value of A and b for that of acc. An A
+  // that is (nullable.some v) may be read as v, and as i when v is (to_real i).
+  Node someOp = dt[someIndex].getConstructor();
+  auto placeholder = [&](int k, TypeNode t) {
+    return mkRewriterVar(d_nm, "step", d_nm->mkConstInt(Rational(k)), t);
+  };
+  auto some = [&](const Node& v) {
+    return d_nm->mkNode(Kind::APPLY_CONSTRUCTOR, someOp, v);
+  };
+  Node a = placeholder(0, valueType);
+  Node b = placeholder(1, valueType);
+  std::vector<Node> from{A, acc}, to;
+  if (A.getKind() == Kind::APPLY_CONSTRUCTOR && A.getNumChildren() == 1)
+  {
+    if (A[0].getKind() == Kind::TO_REAL)
+    {
+      Node i = placeholder(0, A[0][0].getType());
+      a = d_nm->mkNode(Kind::TO_REAL, i);
+      from.push_back(A[0]);
+      from.push_back(A[0][0]);
+      to = {some(a), some(b), a, i};
+    }
+    else
+    {
+      from.push_back(A[0]);
+      to = {some(a), some(b), a};
+    }
+  }
+  else
+  {
+    to = {some(a), some(b)};
+  }
+  Node c = d_rewriter->rewrite(replace(inner[2], from, to));
+  Node someA = some(a);
+  Node someB = some(b);
+  auto is = [&](const Node& d) { return c == d_rewriter->rewrite(d); };
+  if (is(some(d_nm->mkNode(Kind::ADD, a, b))))
   {
     arg = A;
     return 0;
   }
-  if (e23 == value(2) && e32 == value(2))
+  // a minimum is a where a <= b, or a < b, and b elsewhere, or b where a >= b,
+  // or a > b, and a elsewhere; a maximum is the other way round
+  for (Kind k : {Kind::LEQ, Kind::LT, Kind::GEQ, Kind::GT})
   {
-    arg = A;
-    return 1;
-  }
-  if (e23 == value(3) && e32 == value(3))
-  {
-    arg = A;
-    return 2;
+    Node test = d_nm->mkNode(k, a, b);
+    bool less = k == Kind::LEQ || k == Kind::LT;
+    if (is(d_nm->mkNode(Kind::ITE, test, someA, someB))
+        || is(some(d_nm->mkNode(Kind::ITE, test, a, b))))
+    {
+      arg = A;
+      return less ? 1 : 2;
+    }
+    if (is(d_nm->mkNode(Kind::ITE, test, someB, someA))
+        || is(some(d_nm->mkNode(Kind::ITE, test, b, a))))
+    {
+      arg = A;
+      return less ? 2 : 1;
+    }
   }
   return -1;
 }
@@ -10268,7 +10930,7 @@ bool BagsRewriter::isCountStep(const Node& step,
   {
     return true;
   }
-  return step.getKind() == Kind::ITE && !occursFree(step[0], acc)
+  return step.getKind() == Kind::ITE && !readsAccumulator(step[0], acc)
          && ((step[1] == acc && increments(step[2]))
              || (step[2] == acc && increments(step[1])));
 }
@@ -10508,7 +11170,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateRollup(const TNode& n) const
       size_t p = mergedSrc[m];
       Node own = datatypes::TupleUtils::nthElementOfTuple(a, p);
       Node own2 = datatypes::TupleUtils::nthElementOfTuple(a2, nk + m);
-      cells.push_back(f[1][p].substitute(TNode(own), TNode(own2)));
+      cells.push_back(replace(f[1][p], own, own2));
       seeds.push_back(i0[p]);
     }
     Node body = datatypes::TupleUtils::constructTupleFromElements(
@@ -10592,8 +11254,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateRollup(const TNode& n) const
       std::vector<Node> to{
           datatypes::TupleUtils::nthElementOfTuple(sv, nk),
           datatypes::TupleUtils::nthElementOfTuple(b2, nk + d)};
-      cells.push_back(
-          g[1][q].substitute(from.begin(), from.end(), to.begin(), to.end()));
+      cells.push_back(replace(g[1][q], from, to));
       seeds.push_back(j[q]);
     }
     Node body = datatypes::TupleUtils::constructTupleFromElements(
@@ -10815,9 +11476,25 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateJoinMerge(
       std::vector<TypeNode> btypes =
           B.getType().getBagElementType().getTupleTypes();
       std::vector<int> bAt(wb, -1);  // where B's column p is in the merged rows
+      bool sameSeeds = true;
       for (const std::pair<const uint32_t, size_t>& kv : kb)
       {
         bAt[kv.second] = static_cast<int>(ka[kv.first]);
+        sameSeeds = sameSeeds && A[1][ka[kv.first]] == B[1][kv.second];
+      }
+      bool ownColumns = true;
+      for (size_t p = 0; p < wb && ownColumns; p++)
+      {
+        // a step that reads the accumulator in its own column only
+        std::set<uint32_t> read;
+        ownColumns = readPositions(fb[1][p], fb[0][1], read)
+                     && (read.empty() || (read.size() == 1 && read.count(p)));
+      }
+      if (!sameSeeds && !ownColumns)
+      {
+        // a step of B that reads a group column of the accumulator would
+        // start from A's initial value of that column
+        continue;
       }
       std::vector<size_t> extra;
       for (size_t p = 0; p < wb; p++)
@@ -10847,14 +11524,12 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateJoinMerge(
       std::vector<Node> cells, seeds;
       for (size_t p = 0; p < wa; p++)
       {
-        cells.push_back(fa[1][p].substitute(
-            from.begin(), from.end(), to.begin(), to.end()));
+        cells.push_back(replace(fa[1][p], from, to));
         seeds.push_back(A[1][p]);
       }
       for (size_t p : extra)
       {
-        cells.push_back(fb[1][p].substitute(
-            fromB.begin(), fromB.end(), toB.begin(), toB.end()));
+        cells.push_back(replace(fb[1][p], fromB, toB));
         seeds.push_back(B[1][p]);
       }
       Node body = datatypes::TupleUtils::constructTupleFromElements(
@@ -10901,8 +11576,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateJoinMerge(
       {
         if (!used[c])
         {
-          kept.push_back(conjuncts[c].substitute(
-              oldSel.begin(), oldSel.end(), newSel.begin(), newSel.end()));
+          kept.push_back(replace(conjuncts[c], oldSel, newSel));
         }
       }
       Node pBody = kept.empty() ? d_nm->mkConst(true) : d_nm->mkAnd(kept);
@@ -10913,8 +11587,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateJoinMerge(
         oldH.push_back(datatypes::TupleUtils::nthElementOfTuple(hv, c));
         newH.push_back(newSel[c]);
       }
-      Node hBody =
-          h[1].substitute(oldH.begin(), oldH.end(), newH.begin(), newH.end());
+      Node hBody = replace(h[1], oldH, newH);
       if (occursFree(pBody, r) || occursFree(hBody, hv))
       {
         continue;
@@ -11122,8 +11795,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateCollapse(const TNode& n) const
   }
   std::vector<Node> from{y, b};
   std::vector<Node> to{view, j};
-  Node outerRow =
-      g[1].substitute(from.begin(), from.end(), to.begin(), to.end());
+  Node outerRow = replace(g[1], from, to);
   Node ret = d_nm->mkNode(Kind::BAG_MAP, mkLambda(r, outerRow), collapsed);
   return BagsRewriteResponse(ret, Rewrite::AGGREGATE_COLLAPSE);
 }
@@ -11137,6 +11809,11 @@ Node BagsRewriter::dropKnownMemberships(const Node& body,
   // go (see rewrites.h):
   // * (>= (bag.count (g c) (bag.map g X)) 1), where c is the part of t that a
   //   component X of A, or a filter over X, gives: c is a row of X;
+  // * (>= (bag.count c X) 1), the same without a map. c may have another
+  //   column of X that the conjuncts equate: next to (= ((_ tuple.select 0) t)
+  //   ((_ tuple.select 1) t)) every row t of X has (tuple
+  //   ((_ tuple.select 0) t) ((_ tuple.select 0) t)) in X. With a column of
+  //   another component, c says what the join with X does, which is kept;
   // * the same where the component is an aggregate over X, or a map of X, and
   //   g reads only its group columns: a group holds a row of X, which has
   //   those values;
@@ -11194,12 +11871,78 @@ Node BagsRewriter::dropKnownMemberships(const Node& body,
   {
     conjuncts.push_back(body);
   }
+  // the equations among the conjuncts, a union-find over their sides
+  std::map<Node, Node> rep;
+  std::function<Node(const Node&)> find = [&](const Node& e) {
+    auto it = rep.find(e);
+    return it == rep.end() ? e : find(it->second);
+  };
+  for (const Node& c : conjuncts)
+  {
+    if (c.getKind() == Kind::EQUAL && find(c[0]) != find(c[1]))
+    {
+      rep[find(c[0])] = find(c[1]);
+    }
+  }
+  // whether the probe E is the tuple row, which component c gives, or reads
+  // only columns of c and is row by the equations
+  auto isRow = [&](size_t c, const Node& row, const Node& E) {
+    std::set<uint32_t> pos;
+    if (row == E || !isTupleTerm(row) || !isTupleTerm(E)
+        || !readPositions(E, t, pos))
+    {
+      return row == E;
+    }
+    size_t end =
+        starts[c] + comps[c].getType().getBagElementType().getTupleLength();
+    bool same =
+        pos.empty() || (*pos.begin() >= starts[c] && *pos.rbegin() < end);
+    for (size_t i = 0; i < row.getNumChildren() && same; i++)
+    {
+      same = find(row[i]) == find(E[i]);
+    }
+    return same;
+  };
+  // the part of t that component c gives, when c is X or a filter over X, a
+  // row of X then, and null otherwise
+  auto rowOf = [&](size_t c, const Node& X) {
+    Node base = comps[c];
+    while (base.getKind() == Kind::BAG_FILTER)
+    {
+      base = base[1];
+    }
+    if (base != X)
+    {
+      return Node::null();
+    }
+    TypeNode xt = X.getType().getBagElementType();
+    size_t w = xt.getTupleLength();
+    // the constructor first, alone for a component without columns
+    std::vector<Node> cells{xt.getDType()[0].getConstructor()};
+    for (size_t i = 0; i < w; i++)
+    {
+      cells.push_back(
+          datatypes::TupleUtils::nthElementOfTuple(t, starts[c] + i));
+    }
+    return d_nm->mkNode(Kind::APPLY_CONSTRUCTOR, cells);
+  };
   std::vector<bool> drop(conjuncts.size(), false);
   for (size_t k = 0; k < conjuncts.size(); k++)
   {
     Node E, g, X;
     if (!membership(conjuncts[k], E, g, X))
     {
+      // a row of X is in X
+      const Node& m = conjuncts[k];
+      for (size_t c = 0; c < comps.size() && !drop[k]; c++)
+      {
+        if (m.getKind() == Kind::GEQ && m[1] == d_one
+            && m[0].getKind() == Kind::BAG_COUNT)
+        {
+          Node row = rowOf(c, m[0][1]);
+          drop[k] = !row.isNull() && isRow(c, row, m[0][0]);
+        }
+      }
       continue;
     }
     // the group key of a component that is an aggregate over X, or a filter
@@ -11306,29 +12049,9 @@ Node BagsRewriter::dropKnownMemberships(const Node& body,
     // a row of a component that is X or a filter over X
     for (size_t c = 0; c < comps.size() && !drop[k]; c++)
     {
-      Node base = comps[c];
-      while (base.getKind() == Kind::BAG_FILTER)
-      {
-        base = base[1];
-      }
-      if (base != X)
-      {
-        continue;
-      }
-      size_t w = X.getType().getBagElementType().getTupleLength();
-      std::vector<Node> cells;
-      for (size_t i = 0; i < w; i++)
-      {
-        cells.push_back(
-            datatypes::TupleUtils::nthElementOfTuple(t, starts[c] + i));
-      }
-      Node view = datatypes::TupleUtils::constructTupleFromElements(
-          X.getType().getBagElementType(), cells, 0, w - 1);
-      Node applied = applyFunction(g, view);
-      if (!applied.isNull() && d_rewriter->rewrite(applied) == E)
-      {
-        drop[k] = true;
-      }
+      Node row = rowOf(c, X);
+      Node applied = row.isNull() ? row : applyFunction(g, row);
+      drop[k] = !applied.isNull() && isRow(c, d_rewriter->rewrite(applied), E);
     }
     if (drop[k])
     {
@@ -11524,7 +12247,7 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
   for (const Node& c : comps)
   {
     TypeNode t = c.getType().getBagElementType();
-    if (!t.isTuple())
+    if (!t.isTuple() || t.getTupleLength() == 0)
     {
       return BagsRewriteResponse(n, Rewrite::NONE);
     }
@@ -11587,25 +12310,82 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
       global.insert(creads[k].begin(), creads[k].end());
     }
   }
+  // sources[c] is component c after its own conjuncts, over its own rows
+  std::vector<Node> sources;
+  for (size_t c = 0; c < comps.size(); c++)
+  {
+    Node v = rowVariable(comps[c].getType().getBagElementType());
+    std::vector<Node> local;
+    for (size_t k = 0; k < conjuncts.size(); k++)
+    {
+      if (owner[k] != static_cast<int>(c))
+      {
+        continue;
+      }
+      std::vector<Node> from, to;
+      for (size_t i = 0; i < widths[c]; i++)
+      {
+        from.push_back(
+            datatypes::TupleUtils::nthElementOfTuple(P[0][0], starts[c] + i));
+        to.push_back(datatypes::TupleUtils::nthElementOfTuple(v, i));
+      }
+      Node l = replace(conjuncts[k], from, to);
+      if (occursFree(l, P[0][0]))
+      {
+        return BagsRewriteResponse(n, Rewrite::NONE);
+      }
+      local.push_back(l);
+    }
+    Node source = comps[c];
+    if (!local.empty())
+    {
+      Node body = local.size() == 1 ? local[0] : d_nm->mkNode(Kind::AND, local);
+      source = d_nm->mkNode(Kind::BAG_FILTER, mkLambda(v, body), source);
+    }
+    sources.push_back(source);
+  }
+  // A component stays when its rows projected onto the columns read are a set
+  // without a bag.setof: the rewriter would take that bag.setof away again
+  // (SETOF_OF_SET), lift the projection and the component's own conjuncts back
+  // above the product (PRODUCT_MAP_LEFT, PRODUCT_FILTER_LEFT), and go round.
+  // For instance, each of these stays under a product:
+  //   (bag.difference_remove (bag.setof Y) Z), of one column, also when only
+  //     its own conjunct (> ((_ tuple.select 0) t) 5) reads that column;
+  //   an aggregate of which only the group column, a key, is read.
   std::vector<bool> keep(comps.size(), false);
   for (size_t c = 0; c < comps.size(); c++)
   {
     bool all = true;
+    bool unread = true;
     for (size_t k = 0; k < widths[c]; k++)
     {
-      all = all && global.count(starts[c] + k) > 0;
+      bool read = global.count(starts[c] + k) > 0;
+      all = all && read;
+      unread = unread && !read;
+    }
+    if (unread)
+    {
+      // nothing reads it: whether it has a row that passes is all it says, and
+      // its column 0 stands for that
+      global.insert(starts[c]);
+      all = widths[c] == 1;
     }
     bool keyRead = false;
-    for (const std::set<uint32_t>& K : keysOf(comps[c]))
+    // the projection of a bag.setof is absorbed by the new bag.setof
+    // (SETOF_ABSORB), whatever its keys
+    if (comps[c].getKind() != Kind::BAG_SETOF)
     {
-      bool covered = true;
-      for (uint32_t k : K)
+      for (const std::set<uint32_t>& K : rowKeys(sources[c]))
       {
-        covered = covered && global.count(starts[c] + k) > 0;
+        bool covered = true;
+        for (uint32_t k : K)
+        {
+          covered = covered && global.count(starts[c] + k) > 0;
+        }
+        keyRead = keyRead || covered;
       }
-      keyRead = keyRead || covered;
     }
-    keep[c] = (all || keyRead) && isSet(comps[c]);
+    keep[c] = keyRead || (all && isSet(comps[c]));
   }
   // a kept component's own conjuncts stay above, and so do the columns they
   // read
@@ -11632,38 +12412,8 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
       newAt += widths[c];
       continue;
     }
-    changed = true;
     TypeNode t = comps[c].getType().getBagElementType();
     Node v = rowVariable(t);
-    // the component's own conjuncts, over its own rows
-    std::vector<Node> local;
-    for (size_t k = 0; k < conjuncts.size(); k++)
-    {
-      if (owner[k] != static_cast<int>(c))
-      {
-        continue;
-      }
-      std::vector<Node> from, to;
-      for (size_t i = 0; i < widths[c]; i++)
-      {
-        from.push_back(
-            datatypes::TupleUtils::nthElementOfTuple(P[0][0], starts[c] + i));
-        to.push_back(datatypes::TupleUtils::nthElementOfTuple(v, i));
-      }
-      Node l = conjuncts[k].substitute(
-          from.begin(), from.end(), to.begin(), to.end());
-      if (occursFree(l, P[0][0]))
-      {
-        return BagsRewriteResponse(n, Rewrite::NONE);
-      }
-      local.push_back(l);
-    }
-    Node source = comps[c];
-    if (!local.empty())
-    {
-      Node body = local.size() == 1 ? local[0] : d_nm->mkNode(Kind::AND, local);
-      source = d_nm->mkNode(Kind::BAG_FILTER, mkLambda(v, body), source);
-    }
     std::vector<uint32_t> cols;
     for (size_t k = 0; k < widths[c]; k++)
     {
@@ -11672,11 +12422,7 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
         cols.push_back(k);
       }
     }
-    if (cols.empty())
-    {
-      // nothing reads it: whether it has a row that passes is all it says
-      cols.push_back(0);
-    }
+    changed = true;
     std::vector<Node> sel;
     std::vector<TypeNode> types;
     for (uint32_t k : cols)
@@ -11688,8 +12434,8 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
     Node pi = mkLambda(v,
                        datatypes::TupleUtils::constructTupleFromElements(
                            pt, sel, 0, sel.size() - 1));
-    newComps.push_back(
-        d_nm->mkNode(Kind::BAG_SETOF, d_nm->mkNode(Kind::BAG_MAP, pi, source)));
+    newComps.push_back(d_nm->mkNode(
+        Kind::BAG_SETOF, d_nm->mkNode(Kind::BAG_MAP, pi, sources[c])));
     for (size_t q = 0; q < cols.size(); q++)
     {
       moved[starts[c] + cols[q]] = newAt + q;
@@ -11714,7 +12460,7 @@ BagsRewriteResponse BagsRewriter::rewriteSetofPushdown(const TNode& n) const
       from.push_back(datatypes::TupleUtils::nthElementOfTuple(var, m.first));
       to.push_back(datatypes::TupleUtils::nthElementOfTuple(r, m.second));
     }
-    return body.substitute(from.begin(), from.end(), to.begin(), to.end());
+    return replace(body, from, to);
   };
   if (expr::hasSubterm(g[1], r) || (!P.isNull() && expr::hasSubterm(P[1], r)))
   {
@@ -11829,8 +12575,7 @@ BagsRewriteResponse BagsRewriter::rewriteFilterIntoSetofComponent(
             datatypes::TupleUtils::nthElementOfTuple(t, starts[k] + i));
         to.push_back(datatypes::TupleUtils::nthElementOfTuple(v, i));
       }
-      Node local = conjuncts[ci].substitute(
-          from.begin(), from.end(), to.begin(), to.end());
+      Node local = replace(conjuncts[ci], from, to);
       if (occursFree(local, t) || expr::hasSubterm(conjuncts[ci], v))
       {
         continue;
@@ -12086,10 +12831,9 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateSemiJoin(const TNode& n) const
                   ? d_nm->mkConst(true)
                   : (onA.size() == 1 ? onA[0] : d_nm->mkNode(Kind::AND, onA));
     Node pAB = onAB.size() == 1 ? onAB[0] : d_nm->mkNode(Kind::AND, onAB);
-    pA = pA.substitute(pFrom.begin(), pFrom.end(), pTo.begin(), pTo.end());
-    pAB = pAB.substitute(pFrom.begin(), pFrom.end(), pTo.begin(), pTo.end());
-    Node fBody =
-        f[1].substitute(fFrom.begin(), fFrom.end(), fTo.begin(), fTo.end());
+    pA = replace(pA, pFrom, pTo);
+    pAB = replace(pAB, pFrom, pTo);
+    Node fBody = replace(f[1], fFrom, fTo);
     if (occursFree(pA, pt) || occursFree(pAB, pt) || occursFree(fBody, x)
         || occursFree(pA, b))
     {
@@ -12164,6 +12908,17 @@ Node BagsRewriter::semiJoinToIntersection(const Node& n, bool underSetof) const
   {
     conjuncts.push_back(P[1]);
   }
+  // whether the rules for the filter bring conjunct k back when it is taken
+  // out, as FILTER_JOIN_TRANSITIVE does with (>= (bag.count (tuple a) M) 1)
+  // next to (= a b) and (>= (bag.count (tuple b) M) 1): the rule would go on
+  // forever
+  auto comesBack = [&](size_t k) {
+    std::vector<Node> others(conjuncts);
+    others.erase(others.begin() + k);
+    Node f = mkLambda(x, d_nm->mkAnd(others));
+    Node rest = d_nm->mkNode(Kind::BAG_FILTER, f, X);
+    return sameOriginalForm(d_rewriter->rewrite(rest), n[1]);
+  };
   // the membership whose probe is a projection of x covering g's columns
   Node M;
   std::vector<uint32_t> Jp;
@@ -12204,7 +12959,7 @@ Node BagsRewriter::semiJoinToIntersection(const Node& n, bool underSetof) const
     {
       covers = covers && std::find(cols.begin(), cols.end(), j) != cols.end();
     }
-    if (covers)
+    if (covers && !comesBack(k))
     {
       M = c[0][1];
       Jp = cols;
@@ -12274,7 +13029,7 @@ Node BagsRewriter::semiJoinToIntersection(const Node& n, bool underSetof) const
   if (!qs.empty())
   {
     Node q = qs.size() == 1 ? qs[0] : d_nm->mkNode(Kind::AND, qs);
-    Node qw = q.substitute(from.begin(), from.end(), to.begin(), to.end());
+    Node qw = replace(q, from, to);
     if (occursFree(qw, x))
     {
       return Node::null();
@@ -12299,7 +13054,20 @@ Node BagsRewriter::semiJoinToIntersection(const Node& n, bool underSetof) const
   {
     return inter;
   }
-  return d_nm->mkNode(Kind::BAG_MAP, mkLambda(w, hBody), inter);
+  Node rows = d_nm->mkNode(Kind::BAG_MAP, mkLambda(w, hBody), inter);
+  if (!underSetof)
+  {
+    return rows;
+  }
+  // g may drop a column of pi, and then several rows of the intersection give
+  // one row, as for SELECT DISTINCT a FROM X WHERE (a, b) IN ..
+  std::set<uint32_t> kept(J.begin(), J.end());
+  bool dropsColumn = false;
+  for (uint32_t j : Jp)
+  {
+    dropsColumn = dropsColumn || kept.count(j) == 0;
+  }
+  return dropsColumn ? d_nm->mkNode(Kind::BAG_SETOF, rows) : rows;
 }
 
 }  // namespace bags

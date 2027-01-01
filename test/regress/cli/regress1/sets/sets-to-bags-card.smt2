@@ -1,3 +1,4 @@
+; REQUIRES: unrestricted-mode
 ; COMMAND-LINE: --sets-to-bags=setof --fmf-bound
 ; EXPECT: sat
 (set-logic QF_UFLIAFS)

@@ -3270,6 +3270,7 @@ set(regress_1_tests
   regress1/bags/choose2.smt2
   regress1/bags/choose3.smt2
   regress1/bags/choose4.smt2
+  regress1/bags/class_merged_by_lemma.smt2
   regress1/bags/constant_function_evaluation.smt2
   regress1/bags/ctor_previous_sat.smt2
   regress1/bags/difference_remove1.smt2
@@ -3295,6 +3296,7 @@ set(regress_1_tests
   regress1/bags/fuzzy4.smt2
   regress1/bags/fuzzy5.smt2
   regress1/bags/fuzzy6.smt2
+  regress1/bags/group_added_by_lemma.smt2
   regress1/bags/injective_bug_sat.smt2
   regress1/bags/injective_bug_unsat.smt2
   regress1/bags/intersection_min1.smt2
@@ -3322,7 +3324,21 @@ set(regress_1_tests
   regress1/bags/product3.smt2
   regress1/bags/product4.smt2
   regress1/bags/proj-issue497.smt2
+  regress1/bags/rewriter/aggr_join_count_if_constant.smt2
+  regress1/bags/rewriter/aggr_join_count_if_constant_unsat.smt2
+  regress1/bags/rewriter/aggr_join_count_up_to.smt2
+  regress1/bags/rewriter/aggr_join_merge_initial_key.smt2
+  regress1/bags/rewriter/aggr_join_of_sets.smt2
+  regress1/bags/rewriter/aggr_join_one_row.smt2
+  regress1/bags/rewriter/aggr_join_one_row_shared_subterms.smt2
+  regress1/bags/rewriter/aggr_join_sum_of_case_groups.smt2
+  regress1/bags/rewriter/aggr_join_sum_of_case_groups_unsat.smt2
   regress1/bags/rewriter/aggr_keyed_product_tested.smt2
+  regress1/bags/rewriter/aggr_union_split_key_not_copied.smt2
+  regress1/bags/rewriter/aggr_union_split_key_not_copied_unsat.smt2
+  regress1/bags/rewriter/aggr_union_split_no_columns.smt2
+  regress1/bags/rewriter/empty_intersection_outer_row.smt2
+  regress1/bags/rewriter/empty_intersection_outer_row_unsat.smt2
   regress1/bags/rewriter/facts_incremental_pop.smt2
   regress1/bags/rewriter/facts_incremental_top.smt2
   regress1/bags/rewriter/facts_negated_key.smt2
@@ -3338,6 +3354,7 @@ set(regress_1_tests
   regress1/bags/rewriter/aggr_constant_columns.smt2
   regress1/bags/rewriter/aggr_filter_empty_ground.smt2
   regress1/bags/rewriter/aggr_group_keys.smt2
+  regress1/bags/rewriter/aggr_join_expanded.smt2
   regress1/bags/rewriter/aggr_join_merge_seeds.smt2
   regress1/bags/rewriter/aggr_join_sum_of_case.smt2
   regress1/bags/rewriter/aggr_join_sum_of_expression.smt2
@@ -3348,23 +3365,80 @@ set(regress_1_tests
   regress1/bags/rewriter/aggr_rollup_max_of_expression.smt2
   regress1/bags/rewriter/canonical_function_variable.smt2
   regress1/bags/rewriter/canonical_variable.smt2
+  regress1/bags/rewriter/canonical_variable_shadow.smt2
+  regress1/bags/rewriter/count_declared_table.smt2
+  regress1/bags/rewriter/count_map_filter_implied_equation.smt2
   regress1/bags/rewriter/count_map_filter_keys_join.smt2
+  regress1/bags/rewriter/count_map_filter_outer_row.smt2
+  regress1/bags/rewriter/count_map_filter_outer_row_unsat.smt2
   regress1/bags/rewriter/eager_aggr_int_join_key.smt2
   regress1/bags/rewriter/eq_empty_arg_learned.smt2
+  regress1/bags/rewriter/filter_aggregate_enclosing_row.smt2
   regress1/bags/rewriter/filter_count_positive.smt2
+  regress1/bags/rewriter/filter_known_membership_unit_row.smt2
+  regress1/bags/rewriter/filter_map_outer_row.smt2
   regress1/bags/rewriter/filter_sort_conjuncts.smt2
+  regress1/bags/rewriter/fold_join_sum_of_case.smt2
   regress1/bags/rewriter/fold_tuple.smt2
+  regress1/bags/rewriter/fold_union_step_no_sum.smt2
+  regress1/bags/rewriter/fold_union_step_no_sum_unsat.smt2
+  regress1/bags/rewriter/fold_union_sum_up_to.smt2
+  regress1/bags/rewriter/intersection_share_aggregate.smt2
+  regress1/bags/rewriter/intersection_share_conflict.smt2
+  regress1/bags/rewriter/intersection_share_constant_bag.smt2
+  regress1/bags/rewriter/intersection_share_count.smt2
+  regress1/bags/rewriter/intersection_share_disjunction.smt2
+  regress1/bags/rewriter/intersection_share_emptiness.smt2
+  regress1/bags/rewriter/intersection_share_exists.smt2
+  regress1/bags/rewriter/intersection_share_expanded_aggregate.smt2
+  regress1/bags/rewriter/intersection_share_join.smt2
+  regress1/bags/rewriter/intersection_share_membership.smt2
+  regress1/bags/rewriter/intersection_share_null_test.smt2
+  regress1/bags/rewriter/intersection_share_one_column.smt2
+  regress1/bags/rewriter/intersection_share_one_row.smt2
+  regress1/bags/rewriter/intersection_share_outer_row.smt2
+  regress1/bags/rewriter/intersection_share_outer_row_count.smt2
+  regress1/bags/rewriter/intersection_share_product.smt2
+  regress1/bags/rewriter/intersection_share_purified.smt2
+  regress1/bags/rewriter/intersection_share_purified_condition.smt2
+  regress1/bags/rewriter/intersection_share_purified_row.smt2
+  regress1/bags/rewriter/intersection_share_rounds.smt2
+  regress1/bags/rewriter/intersection_share_semi_join.smt2
+  regress1/bags/rewriter/intersection_share_shared_condition.smt2
+  regress1/bags/rewriter/intersection_share_shared_subterms.smt2
+  regress1/bags/rewriter/intersection_share_test_order.smt2
+  regress1/bags/rewriter/intersection_share_through_map.smt2
   regress1/bags/rewriter/intersection_sort.smt2
+  regress1/bags/rewriter/join_transitive_implied_component.smt2
+  regress1/bags/rewriter/join_transitive_implied_constant.smt2
+  regress1/bags/rewriter/join_transitive_implied_disjunction.smt2
+  regress1/bags/rewriter/join_transitive_implied_member.smt2
+  regress1/bags/rewriter/join_transitive_implied_nonempty.smt2
+  regress1/bags/rewriter/join_transitive_implied_product.smt2
   regress1/bags/rewriter/join_transitive_not_null.smt2
+  regress1/bags/rewriter/join_transitive_own_condition.smt2
+  regress1/bags/rewriter/join_transitive_own_row.smt2
+  regress1/bags/rewriter/join_transitive_purified.smt2
+  regress1/bags/rewriter/join_transitive_split_disjunction.smt2
+  regress1/bags/rewriter/join_transitive_wider_membership.smt2
   regress1/bags/rewriter/map_empty_disequality.smt2
   regress1/bags/rewriter/map_equal_columns.smt2
   regress1/bags/rewriter/map_filter_nullable.smt2
   regress1/bags/rewriter/map_identity.smt2
+  regress1/bags/rewriter/map_map_outer_row.smt2
   regress1/bags/rewriter/product_assoc.smt2
+  regress1/bags/rewriter/product_swap_outer_row.smt2
+  regress1/bags/rewriter/purify_before_lambda_lift.smt2
+  regress1/bags/rewriter/semi_to_intersection_dropped_column.smt2
+  regress1/bags/rewriter/semi_to_intersection_dropped_column_unsat.smt2
+  regress1/bags/rewriter/semi_to_intersection_implied.smt2
   regress1/bags/rewriter/setof_absorb.smt2
   regress1/bags/rewriter/setof_constant_map_model.smt2
   regress1/bags/rewriter/setof_map_datatype.smt2
   regress1/bags/rewriter/setof_of_set.smt2
+  regress1/bags/rewriter/setof_pushdown_own_condition.smt2
+  regress1/bags/rewriter/setof_pushdown_set_kept.smt2
+  regress1/bags/rewriter/setof_pushdown_unread_key.smt2
   regress1/bags/rewriter/sorted_keys.smt2
   regress1/bags/rewriter/table_fact_incremental.smt2
   regress1/bags/rewriter/table_fact_is_kept.smt2

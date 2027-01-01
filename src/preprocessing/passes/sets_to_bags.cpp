@@ -284,14 +284,17 @@ PreprocessingPassResult SetsToBags::applyInternal(
   // This pass runs before the input is rewritten, since the rewriter
   // eliminates set operators. Hence, we apply the top-level substitutions,
   // which include the definitions of defined functions, without rewriting.
-  theory::SubstitutionMap& sm =
-      d_preprocContext->getTopLevelSubstitutions().get();
+  // They are a step of their own, so that an unsat core has the definitions.
+  theory::TrustSubstitutionMap& tlsm =
+      d_preprocContext->getTopLevelSubstitutions();
   BetaReduceNodeConverter brc(nodeManager());
   // convert all assertions first, since they determine the universe bags
   std::vector<Node> converted;
   for (size_t i = 0, size = assertionsToPreprocess->size(); i < size; ++i)
   {
-    Node a = brc.convert(sm.apply((*assertionsToPreprocess)[i]));
+    assertionsToPreprocess->replaceTrusted(
+        i, tlsm.applyTrusted((*assertionsToPreprocess)[i]));
+    Node a = brc.convert((*assertionsToPreprocess)[i]);
     converted.push_back(d_converter.convert(a, false));
   }
   if (options().sets.setsToBags == options::SetsToBagsMode::SETOF

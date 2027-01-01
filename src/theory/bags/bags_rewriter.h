@@ -973,6 +973,29 @@ class BagsRewriter : public TheoryRewriter
    */
   int columnOf(const Node& arg, const Node& row) const;
   /**
+   * step, a null-aware step of the argument arg and the accumulator acc (see
+   * nullAwareStepKind), over newArg and newAcc instead. An arg that is
+   * (nullable.some v) is also replaced where step reads v, by
+   * (nullable.val newArg): for the sum
+   *   (ite (= (as nullable.null (Nullable Int)) acc)
+   *        (nullable.some v)
+   *        (nullable.some (+ v (nullable.val acc))))
+   * it is
+   *   (ite (= (as nullable.null (Nullable Int)) newAcc)
+   *        newArg
+   *        (nullable.some (+ (nullable.val newArg) (nullable.val newAcc))))
+   */
+  Node replaceArgument(const Node& step,
+                       const Node& arg,
+                       const Node& newArg,
+                       const Node& acc,
+                       const Node& newAcc) const;
+  /**
+   * Whether n reads the accumulator that acc is, or is a column of: for
+   * acc = ((_ tuple.select 1) a), whether a occurs in n.
+   */
+  static bool readsAccumulator(const Node& n, const Node& acc);
+  /**
    * For the step of a column of an aggregate over acc, its accumulator
    * column: 0 for SQL's SUM, 1 for MIN, 2 for MAX, which skip nulls and are
    * null over no value,
@@ -1119,7 +1142,7 @@ class BagsRewriter : public TheoryRewriter
   /** the alpha keys computed so far */
   mutable std::unordered_map<Node, Node> d_alphaKeys;
   /** The term that the rules are applied to, null outside of the rewriter. */
-  Node d_current;
+  mutable Node d_current;
   /** The variables free in d_outerOf, see isOuterVariable */
   mutable std::unordered_set<Node> d_outer;
   /** The term that d_outer was computed for */

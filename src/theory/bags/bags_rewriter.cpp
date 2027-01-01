@@ -1816,8 +1816,8 @@ Node BagsRewriter::assumeNonNull(const Node& body,
   // its replacement. A decided node is replaced by its value, and its
   // children are not visited; a leaf stays as it is; any other node is
   // rebuilt from the replacements of its children, once they are all done.
-  // The walk also enters the lambdas nested in body, and does not check
-  // whether one of them binds x again.
+  // The walk also enters the lambdas nested in body, but not one that binds x
+  // again.
   std::unordered_map<TNode, Node> cache;
   std::vector<TNode> todo{body};
   while (!todo.empty())
@@ -1836,7 +1836,10 @@ Node BagsRewriter::assumeNonNull(const Node& body,
       todo.pop_back();
       continue;
     }
-    if (n.getNumChildren() == 0)
+    // a leaf, or a closure that binds x again: the x inside it is another row
+    if (n.getNumChildren() == 0
+        || (n.isClosure()
+            && std::find(n[0].begin(), n[0].end(), x) != n[0].end()))
     {
       cache[n] = n;
       todo.pop_back();
@@ -4739,6 +4742,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateUnionSplit(
   std::vector<int> owner(w, -1);
   std::vector<std::vector<size_t>> owners(w);
   std::vector<int> kind(w, -1);
+  std::set<uint32_t> copied;
   for (size_t q = 0; q < w; q++)
   {
     Node e = f[1][q];
@@ -4747,6 +4751,7 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateUnionSplit(
         && keys.count(datatypes::utils::indexOf(e.getOperator())))
     {
       owner[q] = -2;
+      copied.insert(datatypes::utils::indexOf(e.getOperator()));
       continue;
     }
     std::set<uint32_t> accRead;
@@ -4832,6 +4837,12 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateUnionSplit(
     owner[q] = owners[q].empty()       ? -1
                : owners[q].size() == 1 ? static_cast<int>(owners[q][0])
                                        : -4;
+  }
+  if (copied != keys)
+  {
+    // the parts are joined on the copies of the group columns: without a copy
+    // of one, groups that differ in it only would join
+    return BagsRewriteResponse(n, Rewrite::NONE);
   }
   // the parts own columns, and have the same keys: the sets of their key
   // columns, the bag.setof of their projections onto them, are one term after
@@ -5777,9 +5788,7 @@ Node BagsRewriter::eagerAggregation(const Node& f,
         // replaced (for MIN(x + 1) that would add 1 twice, and for a CASE over
         // a string column it would put a number where the string was)
         Node v = role[q] == EXT_X ? colX(atX[q]) : colY(atY[q]);
-        std::vector<Node> fr{args[q], own};
-        std::vector<Node> tt{v, own3};
-        cells.push_back(replace(e, fr, tt));
+        cells.push_back(replaceArgument(e, args[q], v, own, own3));
         break;
       }
       case SUM_X:
@@ -5806,9 +5815,7 @@ Node BagsRewriter::eagerAggregation(const Node& f,
                                        dt[si].getConstructor(),
                                        d_nm->mkNode(Kind::MULT, val, times))});
         // in place of the argument, as for EXT above
-        std::vector<Node> fr{args[q], own};
-        std::vector<Node> tt{m, own3};
-        cells.push_back(replace(e, fr, tt));
+        cells.push_back(replaceArgument(e, args[q], m, own, own3));
         break;
       }
       case CNT_X:
@@ -5833,11 +5840,28 @@ Node BagsRewriter::eagerAggregation(const Node& f,
         }
         Node valAcc =
             d_nm->mkNode(Kind::APPLY_SELECTOR, dt[si][0].getSelector(), own3);
-        cells.push_back(d_nm->mkNode(Kind::APPLY_CONSTRUCTOR,
-                                     dt[si].getConstructor(),
-                                     d_nm->mkNode(Kind::ADD, valAcc, by)));
+        Node counted = d_nm->mkNode(Kind::APPLY_CONSTRUCTOR,
+                                    dt[si].getConstructor(),
+                                    d_nm->mkNode(Kind::ADD, valAcc, by));
+        if (role[q] == STAR && e.getKind() == Kind::ITE)
+        {
+          // a count under a condition that reads no column of the row, as in
+          // COUNT(CASE WHEN p THEN 1 END) for a constant p: all rows count, or
+          // none
+          counted = e[1] == own ? d_nm->mkNode(Kind::ITE, e[0], own3, counted)
+                                : d_nm->mkNode(Kind::ITE, e[0], counted, own3);
+        }
+        cells.push_back(counted);
         break;
       }
+    }
+  }
+  for (const Node& c : cells)
+  {
+    // the row of f is gone: every read of it must have been replaced
+    if (occursFree(c, xr) || occursFree(c, acc))
+    {
+      return Node::null();
     }
   }
   Node body = datatypes::TupleUtils::constructTupleFromElements(
@@ -9973,7 +9997,11 @@ Node BagsRewriter::normalizeEmptiness(const Node& body) const
   // EQ_EMPTY_FILTER_DECORRELATE: the emptiness atoms of body outside of any
   // binder inside it, replaced by emptinessAtom; those under an inner binder
   // belong to that lambda's own filter or map, which does the same when it
-  // is rewritten
+  // is rewritten. body is the body of a lambda that a rule has opened, so the
+  // row of that lambda is a row around the atoms here, which a new row variable
+  // must not be (see unusedVariable)
+  Node outer = d_current;
+  d_current = body;
   std::unordered_map<TNode, Node> cache;
   std::vector<TNode> todo{body};
   while (!todo.empty())
@@ -10024,6 +10052,7 @@ Node BagsRewriter::normalizeEmptiness(const Node& body) const
     }
     cache[n] = changed ? d_nm->mkNode(n.getKind(), children) : Node(n);
   }
+  d_current = outer;
   return cache[body];
 }
 
@@ -10546,6 +10575,38 @@ int BagsRewriter::columnOf(const Node& arg, const Node& row) const
   return static_cast<int>(datatypes::utils::indexOf(a.getOperator()));
 }
 
+Node BagsRewriter::replaceArgument(const Node& step,
+                                   const Node& arg,
+                                   const Node& newArg,
+                                   const Node& acc,
+                                   const Node& newAcc) const
+{
+  std::vector<Node> from{arg, acc}, to{newArg, newAcc};
+  if (arg.getKind() == Kind::APPLY_CONSTRUCTOR && arg.getNumChildren() == 1)
+  {
+    // an argument (nullable.some v) may be read as v, and as i when v is
+    // (to_real i)
+    const DType& dt = newArg.getType().getDType();
+    size_t someIndex = dt[0].getNumArgs() == 1 ? 0 : 1;
+    Node value = d_nm->mkNode(
+        Kind::APPLY_SELECTOR, dt[someIndex][0].getSelector(), newArg);
+    from.push_back(arg[0]);
+    to.push_back(value);
+    if (arg[0].getKind() == Kind::TO_REAL)
+    {
+      from.push_back(arg[0][0]);
+      to.push_back(value);
+    }
+  }
+  return replace(step, from, to);
+}
+
+bool BagsRewriter::readsAccumulator(const Node& n, const Node& acc)
+{
+  return expr::hasSubterm(n,
+                          acc.getKind() == Kind::APPLY_SELECTOR ? acc[0] : acc);
+}
+
 int BagsRewriter::nullAwareStepKind(const Node& step,
                                     const Node& acc,
                                     Node& arg) const
@@ -10557,9 +10618,10 @@ int BagsRewriter::nullAwareStepKind(const Node& step,
   // with C combining A and acc, or (ite (= .. acc) A C) for an A never null:
   // the step of SQL's SUM, MIN or MAX, which skips nulls and is null over no
   // value. Returns 0 for a sum, 1 for a minimum, 2 for a maximum, -1 for
-  // anything else; arg is set to A. Which one C is, is decided by evaluating
-  // C at two points, A = (nullable.some 2) with acc = (nullable.some 3) and
-  // the other way round: a sum gives 5 both times, a minimum 2, a maximum 3
+  // anything else; arg is set to A. Which one C is, is decided by rewriting C
+  // over (nullable.some a) for A and (nullable.some b) for acc, and comparing
+  // it with (nullable.some (+ a b)) and with the ways to write a minimum and a
+  // maximum of the two
   if (step.getKind() != Kind::ITE || step[0].getKind() != Kind::EQUAL)
   {
     return -1;
@@ -10584,7 +10646,8 @@ int BagsRewriter::nullAwareStepKind(const Node& step,
     A = step[1];
     inner = step;
   }
-  if (A.isNull() || inner[0].getKind() != Kind::EQUAL || inner[1] != A)
+  if (A.isNull() || inner[0].getKind() != Kind::EQUAL || inner[1] != A
+      || readsAccumulator(A, acc))
   {
     return -1;
   }
@@ -10605,7 +10668,6 @@ int BagsRewriter::nullAwareStepKind(const Node& step,
   {
     return -1;
   }
-  // evaluate the combination at two points
   const DType& dt = A.getType().getDType();
   if (dt.getNumConstructors() != 2)
   {
@@ -10618,51 +10680,67 @@ int BagsRewriter::nullAwareStepKind(const Node& step,
   {
     return -1;
   }
-  Node someOp = dt[someIndex].getConstructor();
-  auto value = [&](int k) {
-    Node c = valueType.isInteger() ? d_nm->mkConstInt(Rational(k))
-                                   : d_nm->mkConstReal(Rational(k));
-    return d_nm->mkNode(Kind::APPLY_CONSTRUCTOR, someOp, c);
-  };
-  auto raw = [&](int k) {
-    return valueType.isInteger() ? d_nm->mkConstInt(Rational(k))
-                                 : d_nm->mkConstReal(Rational(k));
-  };
-  auto at = [&](int a, int b) {
-    Node e = replace(inner[2], A, value(a));
-    if (A.getKind() == Kind::APPLY_CONSTRUCTOR && A.getNumChildren() == 1)
-    {
-      // the value of a (nullable.some v) argument, read as v, and of an
-      // integer v read as a real, (to_real v), which arithmetic reads as v
-      e = replace(e, A[0], raw(a));
-      if (A[0].getKind() == Kind::TO_REAL)
-      {
-        e = replace(e, A[0][0], d_nm->mkConstInt(Rational(a)));
-      }
-    }
-    e = replace(e, acc, value(b));
-    return d_rewriter->rewrite(e);
-  };
   if (d_rewriter == nullptr)
   {
     return -1;
   }
-  Node e23 = at(2, 3);
-  Node e32 = at(3, 2);
-  if (e23 == value(5) && e32 == value(5))
+  // C over two placeholders, a for the value of A and b for that of acc. An A
+  // that is (nullable.some v) may be read as v, and as i when v is (to_real i).
+  Node someOp = dt[someIndex].getConstructor();
+  auto placeholder = [&](int k, TypeNode t) {
+    return mkRewriterVar(d_nm, "step", d_nm->mkConstInt(Rational(k)), t);
+  };
+  auto some = [&](const Node& v) {
+    return d_nm->mkNode(Kind::APPLY_CONSTRUCTOR, someOp, v);
+  };
+  Node a = placeholder(0, valueType);
+  Node b = placeholder(1, valueType);
+  std::vector<Node> from{A, acc}, to;
+  if (A.getKind() == Kind::APPLY_CONSTRUCTOR && A.getNumChildren() == 1)
+  {
+    if (A[0].getKind() == Kind::TO_REAL)
+    {
+      Node i = placeholder(0, A[0][0].getType());
+      a = d_nm->mkNode(Kind::TO_REAL, i);
+      from.push_back(A[0]);
+      from.push_back(A[0][0]);
+      to = {some(a), some(b), a, i};
+    }
+    else
+    {
+      from.push_back(A[0]);
+      to = {some(a), some(b), a};
+    }
+  }
+  else
+  {
+    to = {some(a), some(b)};
+  }
+  Node c = d_rewriter->rewrite(replace(inner[2], from, to));
+  auto is = [&](const Node& d) { return c == d_rewriter->rewrite(d); };
+  if (is(some(d_nm->mkNode(Kind::ADD, a, b))))
   {
     arg = A;
     return 0;
   }
-  if (e23 == value(2) && e32 == value(2))
+  // a minimum is a where a <= b, or a < b, and b elsewhere, or b where a >= b,
+  // or a > b, and a elsewhere; a maximum is the other way round
+  for (Kind k : {Kind::LEQ, Kind::LT, Kind::GEQ, Kind::GT})
   {
-    arg = A;
-    return 1;
-  }
-  if (e23 == value(3) && e32 == value(3))
-  {
-    arg = A;
-    return 2;
+    Node test = d_nm->mkNode(k, a, b);
+    bool less = k == Kind::LEQ || k == Kind::LT;
+    if (is(d_nm->mkNode(Kind::ITE, test, some(a), some(b)))
+        || is(some(d_nm->mkNode(Kind::ITE, test, a, b))))
+    {
+      arg = A;
+      return less ? 1 : 2;
+    }
+    if (is(d_nm->mkNode(Kind::ITE, test, some(b), some(a)))
+        || is(some(d_nm->mkNode(Kind::ITE, test, b, a))))
+    {
+      arg = A;
+      return less ? 2 : 1;
+    }
   }
   return -1;
 }
@@ -10704,7 +10782,7 @@ bool BagsRewriter::isCountStep(const Node& step,
   {
     return true;
   }
-  return step.getKind() == Kind::ITE && !occursFree(step[0], acc)
+  return step.getKind() == Kind::ITE && !readsAccumulator(step[0], acc)
          && ((step[1] == acc && increments(step[2]))
              || (step[2] == acc && increments(step[1])));
 }
@@ -11250,9 +11328,25 @@ BagsRewriteResponse BagsRewriter::rewriteAggregateJoinMerge(
       std::vector<TypeNode> btypes =
           B.getType().getBagElementType().getTupleTypes();
       std::vector<int> bAt(wb, -1);  // where B's column p is in the merged rows
+      bool sameSeeds = true;
       for (const std::pair<const uint32_t, size_t>& kv : kb)
       {
         bAt[kv.second] = static_cast<int>(ka[kv.first]);
+        sameSeeds = sameSeeds && A[1][ka[kv.first]] == B[1][kv.second];
+      }
+      bool ownColumns = true;
+      for (size_t p = 0; p < wb && ownColumns; p++)
+      {
+        // a step that reads the accumulator in its own column only
+        std::set<uint32_t> read;
+        ownColumns = readPositions(fb[1][p], fb[0][1], read)
+                     && (read.empty() || (read.size() == 1 && read.count(p)));
+      }
+      if (!sameSeeds && !ownColumns)
+      {
+        // a step of B that reads a group column of the accumulator would
+        // start from A's initial value of that column
+        continue;
       }
       std::vector<size_t> extra;
       for (size_t p = 0; p < wb; p++)
@@ -12761,7 +12855,20 @@ Node BagsRewriter::semiJoinToIntersection(const Node& n, bool underSetof) const
   {
     return inter;
   }
-  return d_nm->mkNode(Kind::BAG_MAP, mkLambda(w, hBody), inter);
+  Node rows = d_nm->mkNode(Kind::BAG_MAP, mkLambda(w, hBody), inter);
+  if (!underSetof)
+  {
+    return rows;
+  }
+  // g may drop a column of pi, and then several rows of the intersection give
+  // one row, as for SELECT DISTINCT a FROM X WHERE (a, b) IN ..
+  std::set<uint32_t> kept(J.begin(), J.end());
+  bool dropsColumn = false;
+  for (uint32_t j : Jp)
+  {
+    dropsColumn = dropsColumn || kept.count(j) == 0;
+  }
+  return dropsColumn ? d_nm->mkNode(Kind::BAG_SETOF, rows) : rows;
 }
 
 }  // namespace bags

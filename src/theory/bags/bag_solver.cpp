@@ -57,12 +57,13 @@ void BagSolver::checkBasicOperations()
   // state.
   for (const Node& bag : d_state.getBags())
   {
-    // iterate through all bags terms in each equivalent class, whose
-    // representative may have changed: a lemma sent for an earlier bag can add
-    // a term that makes two classes equal by congruence
-    Node rep = d_state.getRepresentative(bag);
+    if (!isRepresentative(bag))
+    {
+      continue;
+    }
+    // iterate through all bags terms in each equivalent class
     eq::EqClassIterator it =
-        eq::EqClassIterator(rep, d_state.getEqualityEngine());
+        eq::EqClassIterator(bag, d_state.getEqualityEngine());
     while (!it.isFinished())
     {
       Node n = (*it);
@@ -101,12 +102,13 @@ void BagSolver::checkQuantifiedOperations()
 {
   for (const Node& bag : d_state.getBags())
   {
-    // iterate through all bags terms in each equivalent class, whose
-    // representative may have changed: a lemma sent for an earlier bag can add
-    // a term that makes two classes equal by congruence
-    Node rep = d_state.getRepresentative(bag);
+    if (!isRepresentative(bag))
+    {
+      continue;
+    }
+    // iterate through all bags terms in each equivalent class
     eq::EqClassIterator it =
-        eq::EqClassIterator(rep, d_state.getEqualityEngine());
+        eq::EqClassIterator(bag, d_state.getEqualityEngine());
     while (!it.isFinished())
     {
       Node n = (*it);
@@ -128,6 +130,11 @@ void BagSolver::checkQuantifiedOperations()
       checkNonNegativeCountTerms(n, d_state.getRepresentative(e));
     }
   }
+}
+
+bool BagSolver::isRepresentative(const Node& bag) const
+{
+  return d_state.getRepresentative(bag) == bag;
 }
 
 set<Node> BagSolver::getElementsForBinaryOperator(const Node& n)
@@ -205,6 +212,10 @@ bool BagSolver::checkBagMake()
   bool sentLemma = false;
   for (const Node& bag : d_state.getBags())
   {
+    if (!isRepresentative(bag))
+    {
+      continue;
+    }
     TypeNode bagType = bag.getType();
     NodeManager* nm = nodeManager();
     Node empty = nm->mkConst(EmptyBag(bagType));
@@ -213,11 +224,9 @@ bool BagSolver::checkBagMake()
       continue;
     }
 
-    // look for BAG_MAKE terms in the equivalent class, whose representative may
-    // have changed, see checkBasicOperations
-    Node rep = d_state.getRepresentative(bag);
+    // look for BAG_MAKE terms in the equivalent class
     eq::EqClassIterator it =
-        eq::EqClassIterator(rep, d_state.getEqualityEngine());
+        eq::EqClassIterator(bag, d_state.getEqualityEngine());
     while (!it.isFinished())
     {
       Node n = (*it);

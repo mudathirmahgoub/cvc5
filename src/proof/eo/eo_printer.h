@@ -95,6 +95,15 @@ class EoPrinter : protected EnvObj
   static bool isHandledTheoryRewrite(const Options& opts,
                                      ProofRewriteRule id,
                                      const Node& n);
+  /**
+   * Return true if the alphabet of strings given by the option
+   * --strings-alpha-card can be represented in Ethos. In particular, the CPC
+   * signature refers to the maximum code point of Ethos (eo::max_code_point)
+   * for reasoning about str.to_code and str.from_code. Ethos is expected to
+   * be invoked with --max-code-point=N-1, where N is the value of
+   * --strings-alpha-card, which is required to be at least 128.
+   */
+  static bool isAlphaCardSupported(const Options& opts);
   /** Return if the equality is handled as a bitblast step */
   static bool isHandledBitblastStep(const Node& eq);
   /**
@@ -174,10 +183,9 @@ class EoPrinter : protected EnvObj
    */
   void printStepPost(EoPrintChannel* out, const ProofNode* pn);
   /**
-   * Allocate (if necessary) the identifier for an assume-push step for pn and
-   * return the identifier. pn should be an application of ProofRule::SCOPE.
+   * Allocate the identifier for an assume-push step for assumption a.
    */
-  size_t allocateAssumePushId(const ProofNode* pn, const Node& a);
+  size_t allocateAssumePushId(const Node& a);
   /**
    * Allocate (if necessary) the identifier for an assume step for the
    * assumption for formula n and return the identifier. Note this identifier is
@@ -216,8 +224,6 @@ class EoPrinter : protected EnvObj
   std::unordered_map<const ProofNode*, bool> d_caMap;
   /** Mapping assumed formulas to identifiers */
   context::CDHashMap<Node, size_t> d_passumeMap;
-  /** The (dummy) type used for proof terms */
-  TypeNode d_pfType;
   /** term prefix */
   std::string d_termLetPrefix;
   /** The false node */

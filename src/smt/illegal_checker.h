@@ -17,6 +17,7 @@
 
 #include <cvc5/cvc5_types.h>
 
+#include <exception>
 #include <unordered_set>
 
 #include "context/cdhashset.h"
@@ -35,14 +36,16 @@ class IllegalChecker : protected EnvObj
  public:
   IllegalChecker(Env& e);
   /**
-   * Check whether the given assertions are legal. We check only the new
-   * assertions in the assertion list of as, in a user-context-dependent manner.
+   * Check new assertions and throw the first legality error in the active
+   * user context, if any.
    */
-  void checkAssertions(Assertions& as);
+  void checkAssertions(const Assertions& as);
 
  private:
   /** The assertions we have visited (user-context dependent) */
   context::CDHashSet<Node> d_visited;
+  /** The terms visited by checkFunctionTerms (user-context dependent) */
+  context::CDHashSet<Node> d_visitedFun;
   /** The illegal kinds that cannot appear in assertions */
   std::unordered_set<Kind, kind::KindHashFunction> d_illegalKinds;
   /**
@@ -52,11 +55,25 @@ class IllegalChecker : protected EnvObj
   std::unordered_set<TypeNode> d_illegalTypes;
   /** The index up to the index in the assertions we have checked */
   context::CDO<size_t> d_assertionIndex;
+  /** The first legality error in the active user context. */
+  context::CDO<std::exception_ptr> d_illegalAssertionError;
+  /** Scan unchecked assertions, throwing on the first illegal assertion. */
+  void checkAssertionsInternal(const Assertions& as);
   /**
    * Check internal, which traverses the term to look for illegal
    * terms.
    */
   Kind checkInternal(TNode n);
+  /**
+   * Check that defined functions (and functions in general, up to the
+   * internal uses for synthesis noted in the implementation) occur only as
+   * operators of applications in n, and throw a logic exception otherwise. This
+   * is called in logics that are not higher-order. Note it does not suffice to
+   * rely on the theory solvers for this, since function terms may be eliminated
+   * by rewriting beforehand, e.g. (set.map f (set.singleton t)) where f is a
+   * defined function.
+   */
+  void checkFunctionTerms(TNode n);
 };
 
 }  // namespace smt

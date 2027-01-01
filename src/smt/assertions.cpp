@@ -15,6 +15,7 @@
 #include <sstream>
 
 #include "base/modal_exception.h"
+#include "expr/elim_shadow_converter.h"
 #include "expr/node_algorithm.h"
 #include "expr/subtype_elim_node_converter.h"
 #include "options/base_options.h"
@@ -22,8 +23,10 @@
 #include "options/language.h"
 #include "options/smt_options.h"
 #include "proof/lazy_proof.h"
+#include "proof/method_id.h"
 #include "proof/proof_node_algorithm.h"
 #include "smt/env.h"
+#include "theory/builtin/proof_checker.h"
 #include "theory/trust_substitutions.h"
 #include "util/result.h"
 
@@ -37,7 +40,9 @@ Assertions::Assertions(Env& env)
     : EnvObj(env),
       d_assertionList(userContext()),
       d_assertionListDefs(userContext()),
-      d_globalDefineFunLemmasIndex(userContext(), 0)
+      d_globalDefineFunLemmasIndex(userContext(), 0),
+      d_defQuant(userContext()),
+      d_inputForm(userContext())
 {
 }
 
@@ -78,6 +83,23 @@ void Assertions::assertFormula(const Node& n)
 
 std::vector<Node>& Assertions::getAssumptions() { return d_assumptions; }
 
+void Assertions::setInputForm(const Node& n, const Node& orig)
+{
+  d_inputForm.insert(n, orig);
+}
+
+void Assertions::convertToInputForms(std::vector<Node>& ns) const
+{
+  for (Node& n : ns)
+  {
+    auto it = d_inputForm.find(n);
+    if (it != d_inputForm.end())
+    {
+      n = it->second;
+    }
+  }
+}
+
 const context::CDList<Node>& Assertions::getAssertionList() const
 {
   return d_assertionList;
@@ -86,6 +108,12 @@ const context::CDList<Node>& Assertions::getAssertionList() const
 const context::CDList<Node>& Assertions::getAssertionListDefinitions() const
 {
   return d_assertionListDefs;
+}
+
+Node Assertions::getDefinitionQuant(const Node& def) const
+{
+  auto it = d_defQuant.find(def);
+  return it != d_defQuant.end() ? it->second : Node::null();
 }
 
 std::unordered_set<Node> Assertions::getCurrentAssertionListDefitions() const
@@ -100,6 +128,32 @@ std::unordered_set<Node> Assertions::getCurrentAssertionListDefitions() const
 
 void Assertions::addFormula(TNode n, bool isFunDef, bool maybeHasFv)
 {
+  // Ensure that an assertion does not contain free variables. We check this
+  // before the assertion is added, and before the case below where an
+  // equality may be processed as a definition, which returns early. Function
+  // definitions are checked at the end of this method instead.
+  if (maybeHasFv && !isFunDef)
+  {
+    // Note that API users and the smt2 parser may generate assertions with
+    // shadowed variables, which are resolved during rewriting. Hence we do not
+    // check for this here.
+    // We check the assertion after expanding the definitions it uses, since
+    // the body of a definition may refer to variables declared by
+    // declare-var, see below.
+    Node ns = d_env.getTopLevelSubstitutions().apply(n);
+    if (expr::hasFreeVar(ns))
+    {
+      std::stringstream se;
+      se << "Cannot process assertion with free variable.";
+      if (language::isLangSygus(options().base.inputLanguage))
+      {
+        // Common misuse of SyGuS is to use top-level assert instead of
+        // constraint when defining the synthesis conjecture.
+        se << " Perhaps you meant `constraint` instead of `assert`?";
+      }
+      throw ModalException(se.str().c_str());
+    }
+  }
   // add to assertion list
   d_assertionList.push_back(n);
   if (n.isConst() && n.getConst<bool>())
@@ -160,8 +214,68 @@ void Assertions::addFormula(TNode n, bool isFunDef, bool maybeHasFv)
         // A define-fun is an assumption in the overall proof, thus
         // we justify the substitution with ASSUME here.
         d_defFunRewPf->addStep(n, ProofRule::ASSUME, {}, {n});
-        // If changed, prove the rewrite
-        if (defRew != n[1])
+        // In logics that are not higher-order, we instead justify the
+        // definition of f by q = forall x. (f x) = t, whose instances are used
+        // to expand applications of f, see addDefinition.
+        bool defQuant = isFunDef && options().proof.proofDefineFunQuant
+                        && !logicInfo().isHigherOrder();
+        if (defQuant && n[1].getKind() == Kind::LAMBDA)
+        {
+          std::vector<Node> fxc{n[0]};
+          fxc.insert(fxc.end(), n[1][0].begin(), n[1][0].end());
+          Node fx = nm->mkNode(Kind::APPLY_UF, fxc);
+          Node q = nm->mkNode(Kind::FORALL, n[1][0], fx.eqNode(n[1][1]));
+          d_defFunRewPf->addStep(q, ProofRule::ASSUME, {}, {q});
+          d_defQuant[n] = q;
+          Node qr = q;
+          if (defRew != n[1])
+          {
+            // rewrite the body of the definition
+            Node eqBody = defRewBody.getProven();
+            d_defFunRewPf->addLazyStep(eqBody, defRewBody.getGenerator());
+            Node eqFx = fx.eqNode(fx);
+            d_defFunRewPf->addStep(eqFx, ProofRule::REFL, {}, {fx});
+            Node fxr = fx.eqNode(defRew[1]);
+            std::vector<Node> cargs;
+            ProofRule cr = expr::getCongRule(q[1], cargs);
+            Node eqEq = q[1].eqNode(fxr);
+            d_defFunRewPf->addStep(eqEq, cr, {eqFx, eqBody}, cargs);
+            qr = nm->mkNode(Kind::FORALL, q[0], fxr);
+            cargs.clear();
+            cr = expr::getCongRule(q, cargs);
+            Node eqQ = q.eqNode(qr);
+            d_defFunRewPf->addStep(eqQ, cr, {eqEq}, cargs);
+            d_defFunRewPf->addStep(qr, ProofRule::EQ_RESOLVE, {q, eqQ}, {});
+          }
+          // eliminate shadowing, so that qr can be instantiated
+          Node qs = ElimShadowNodeConverter::eliminateShadow(qr);
+          if (qs != qr)
+          {
+            Node eqS = qr.eqNode(qs);
+            // the step the rewriter uses, which is elaborated to ALPHA_EQUIV
+            Node tid = builtin::BuiltinProofRuleChecker::mkTheoryIdNode(
+                nm, THEORY_QUANTIFIERS);
+            Node mid = mkMethodId(nm, MethodId::RW_REWRITE_THEORY_POST);
+            d_defFunRewPf->addStep(
+                eqS, ProofRule::TRUST_THEORY_REWRITE, {}, {eqS, tid, mid});
+            d_defFunRewPf->addStep(qs, ProofRule::EQ_RESOLVE, {qr, eqS}, {});
+          }
+          tsm.addDefinition(n[0], qs, d_defFunRewPf.get());
+        }
+        else if (defQuant)
+        {
+          // Expand the definitions in the body of definitions with no
+          // arguments, since otherwise they are introduced by its substitution.
+          auto [t, pf] = tsm.expandDefinitions(defRew, true);
+          if (pf != nullptr)
+          {
+            d_defFunRewPf->addProof(pf);
+            d_defFunRewPf->addStep(
+                n[0].eqNode(t), ProofRule::TRANS, {n, pf->getResult()}, {});
+            defRew = t;
+          }
+        }
+        else if (defRew != n[1])  // If changed, prove the rewrite
         {
           Node eqBody = defRewBody.getProven();
           d_defFunRewPf->addLazyStep(eqBody, defRewBody.getGenerator());
@@ -190,31 +304,18 @@ void Assertions::addFormula(TNode n, bool isFunDef, bool maybeHasFv)
     }
   }
 
-  // Ensure that it does not contain free variables
-  if (maybeHasFv)
+  // Ensure that a function definition that is not processed as a substitution
+  // above, e.g. a recursive function definition, does not contain free
+  // variables. Note that in SyGuS, the body of a definition that is processed
+  // as a substitution may refer to variables declared by declare-var, which
+  // are bound in the synthesis conjecture where the definition is expanded.
+  // Hence, as for assertions, we check the definition after expanding the
+  // definitions it uses, since it may refer to such variables through them.
+  if (maybeHasFv && isFunDef
+      && expr::hasFreeVar(d_env.getTopLevelSubstitutions().apply(n)))
   {
-    // Note that API users and the smt2 parser may generate assertions with
-    // shadowed variables, which are resolved during rewriting. Hence we do not
-    // check for this here.
-    if (expr::hasFreeVar(n))
-    {
-      std::stringstream se;
-      if (isFunDef)
-      {
-        se << "Cannot process function definition with free variable.";
-      }
-      else
-      {
-        se << "Cannot process assertion with free variable.";
-        if (language::isLangSygus(options().base.inputLanguage))
-        {
-          // Common misuse of SyGuS is to use top-level assert instead of
-          // constraint when defining the synthesis conjecture.
-          se << " Perhaps you meant `constraint` instead of `assert`?";
-        }
-      }
-      throw ModalException(se.str().c_str());
-    }
+    throw ModalException(
+        "Cannot process function definition with free variable.");
   }
 }
 

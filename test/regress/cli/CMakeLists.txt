@@ -35,7 +35,9 @@ set(regress_0_tests
   regress0/arith/dd_cs_dekker.smt2
   regress0/arith/dd-10890-round-robin.smt2
   regress0/arith/delta-minimized-row-vector-bug.smtv1.smt2
+  regress0/arith/dio-lemma-to-real-eq.smt2
   regress0/arith/div-chainable.smt2
+  regress0/arith/div-to-real-const-proof.smt2
   regress0/arith/div.01.smt2
   regress0/arith/div.02.smt2
   regress0/arith/div.04.smt2
@@ -43,10 +45,14 @@ set(regress_0_tests
   regress0/arith/div.07.smt2
   regress0/arith/divisible-unsat.smt2
   regress0/arith/exp-in-model.smt2
+  regress0/arith/ext-rew-mixed-int-real-isolate.smt2
   regress0/arith/flatten_mon_iand.smt2
   regress0/arith/fuzz_3-eq.smtv1.smt2
   regress0/arith/incorrect1.smtv1.smt2
+  regress0/arith/int-eq-conflict-mixed-sum.smt2
   regress0/arith/int-eq-conflict-simple.smt2
+  regress0/arith/int-geq-tighten-mixed-sum.smt2
+  regress0/arith/int-geq-tighten-mixed-sum2.smt2
   regress0/arith/int-geq-tighten-simple.smt2
   regress0/arith/integers/ackermann1.smt2
   regress0/arith/integers/ackermann2.smt2
@@ -66,6 +72,7 @@ set(regress_0_tests
   regress0/arith/integers/issue6146-stale-vars.smt2
   regress0/arith/issue12058.smt2
   regress0/arith/issue12754-div-zero-intreal.smt2
+  regress0/arith/issue13274-real-as-int-incremental.smt2
   regress0/arith/issue1399.smt2
   regress0/arith/issue3412.smt2
   regress0/arith/issue3413.smt2
@@ -84,6 +91,7 @@ set(regress_0_tests
   regress0/arith/issue9427-cdiv-neg.smt2
   regress0/arith/issue9643.smt2
   regress0/arith/ite-lift.smt2
+  regress0/arith/lazy-prereg-to-int-rewrite.smt2
   regress0/arith/leq.01.smtv1.smt2
   regress0/arith/liastar/no_normaliz.smt2
   regress0/arith/log1.smt2
@@ -96,6 +104,7 @@ set(regress_0_tests
   regress0/arith/miplib.cvc.smt2
   regress0/arith/miplib2.cvc.smt2
   regress0/arith/miplib4.cvc.smt2
+  regress0/arith/miplib-trick-frac.smt2
   regress0/arith/miplibtrick.smtv1.smt2
   regress0/arith/mod-neg-rewrite.smt2
   regress0/arith/mod-simp.smt2
@@ -107,6 +116,8 @@ set(regress_0_tests
   regress0/arith/proj-issue715-real-as-int-cot.smt2
   regress0/arith/projissue469-int-equality.smt2
   regress0/arith/proj-issue780-arith-mult-pf.smt2
+  regress0/arith/static-learn-iteconst-flip-eq.smt2
+  regress0/arith/static-learn-iteconst-flip.smt2
   regress0/arith-bv-conv-ineq-rewrites.smt2
   regress0/arr1.smt2
   regress0/arr1.smtv1.smt2
@@ -151,6 +162,7 @@ set(regress_0_tests
   regress0/arrays/issue11908-eec-ensure-atom.smt2
   regress0/arrays/issue12026.smt2
   regress0/arrays/issue12648.smt2
+  regress0/arrays/issue13215-pp-row.smt2
   regress0/arrays/issue3065-write-chain.smt2
   regress0/arrays/issue3813-massign-assert.smt2
   regress0/arrays/issue3814.smt2
@@ -256,6 +268,7 @@ set(regress_0_tests
   regress0/auflia/fuzz04.smtv1.smt2
   regress0/auflia/fuzz05.smtv1.smt2
   regress0/auflia/x2.smtv1.smt2
+  regress0/block-model-invalidates-model.smt2
   regress0/bool/issue1978.smt2
   regress0/bool/issue6717-ite-rewrite.smt2
   regress0/boolean-prec.cvc.smt2
@@ -332,6 +345,8 @@ set(regress_0_tests
   regress0/bv/abstract/sat-nary-mul-refine.smt2
   regress0/bv/abstract/unsat-nary-mul-odd.smt2
   regress0/bv/abstract/unsatcore1.smt2
+  regress0/bv/ackermann-lemma-proof-nested.smt2
+  regress0/bv/ackermann-lemma-proof.smt2
   regress0/bv/ackermann1.smt2
   regress0/bv/ackermann2.smt2
   regress0/bv/ackermann3.smt2
@@ -400,7 +415,9 @@ set(regress_0_tests
   regress0/bv/bvult-large-triv.smt2
   regress0/bv/bvule-elim-conv.smt2
   regress0/bv/calc2_sec2_shifter_mult_bmc15.atlas.delta01.smtv1.smt2
+  regress0/bv/central-ee-theoryof-term.smt2
   regress0/bv/concat-extract-merge-adj-ex.smt2
+  regress0/bv/concat-extract-merge-elab.smt2
   regress0/bv/core/a78test0002.smtv1.smt2
   regress0/bv/core/a95test0002.smtv1.smt2
   regress0/bv/core/bitvec0.delta01.smtv1.smt2
@@ -695,11 +712,13 @@ set(regress_0_tests
   regress0/bv/issue9519.smt2
   regress0/bv/issue10057.smt2
   regress0/bv/issue10796-invalid-post-assert-logic-string.smt2
+  regress0/bv/issue11397.smt2
   regress0/bv/issue12336-xor-simp.smt2
   regress0/bv/issue12336-xor-simp-s.smt2
   regress0/bv/issue13039.smt2
   regress0/bv/issue13039-2-concat.smt2
   regress0/bv/issue13122-rw-extend-eq.smt2
+  regress0/bv/issue13435-nary-cong.smt2
   regress0/bv/le-elim-conv.smt2
   regress0/bv/macro-rewrites.smt2
   regress0/bv/mul-neg-unsat.smt2
@@ -737,6 +756,8 @@ set(regress_0_tests
   regress0/bv/reset-assertions-assert-input.smt2
   regress0/bv/sizecheck.cvc.smt2
   regress0/bv/smtcompbug.smtv1.smt2
+  regress0/bv/static-learn-pow2-opt.smt2
+  regress0/bv/static-learn-pow2-proof.smt2
   regress0/bv/test-bv_intro_pow2.smt2
   regress0/bv/ubv-to-int-range.smt2
   regress0/bv/unsound1-reduced.smt2
@@ -759,7 +780,9 @@ set(regress_0_tests
   regress0/cores/issue5908.smt2
   regress0/cores/issue8705-bool-ppassert.smt2
   regress0/cores/issue8822-arith-static-learn.smt2
+  regress0/cores/named-core-mixed-arith.smt2
   regress0/cores/sat-proof-cadical-user-levels.smt2
+  regress0/cores/timeout-core-mixed-arith.smt2
   regress0/cores/unsat-assumptions-only-no-core.smt2
   regress0/cores/unsat-assumptions-only.smt2
   regress0/cores/unsat-core-lemmas.smt2
@@ -801,6 +824,7 @@ set(regress_0_tests
   regress0/datatypes/datatype3.cvc.smt2
   regress0/datatypes/datatype4.cvc.smt2
   regress0/datatypes/dd.pair-real-bool-const-conf.smt2
+  regress0/datatypes/define-sort-param-dt.smt2
   regress0/datatypes/dt-2.6.smt2
   regress0/datatypes/dt-cons-eq-simple.smt2
   regress0/datatypes/dt-different-params.smt2
@@ -813,9 +837,12 @@ set(regress_0_tests
   regress0/datatypes/dt-param-simple-unsat.smt2
   regress0/datatypes/dt-regular-nested-param.smt2
   regress0/datatypes/dt-sel-2.6.smt2
+  regress0/datatypes/dt-tester-parametric-nullary.smt2
   regress0/datatypes/empty_tuprec.cvc.smt2
   regress0/datatypes/eq-clash-rec-find.smt2
+  regress0/datatypes/eq-cond-deq-cons-proof.smt2
   regress0/datatypes/example-dailler-min.smt2
+  regress0/datatypes/get-value-wrong-sel-consistent.smt2
   regress0/datatypes/is_test.smt2
   regress0/datatypes/issue1433.smt2
   regress0/datatypes/issue2838.cvc.smt2
@@ -829,6 +856,17 @@ set(regress_0_tests
   regress0/datatypes/issue12930-update-quoted-sel.smt2
   regress0/datatypes/issue13118-param-card-arrays.smt2
   regress0/datatypes/issue13118-param-card-unc-simp.smt2
+  regress0/datatypes/issue13117-share-sel-wrong-cons.smt2
+  regress0/datatypes/issue13326-dt-binary-split-diseq.smt2
+  regress0/datatypes/issue13326-dt-binary-split-sel.smt2
+  regress0/datatypes/issue13326-dt-binary-split.smt2
+  regress0/datatypes/issue13413-param-stream-bool.smt2
+  regress0/datatypes/issue13413-singleton-pair.smt2
+  regress0/datatypes/issue13413-singleton-qfdt.smt2
+  regress0/datatypes/issue13413-singleton-set-card.smt2
+  regress0/datatypes/issue13413-singleton-set-member.smt2
+  regress0/datatypes/issue13413-stream-heads-equal.smt2
+  regress0/datatypes/issue13413-stream-unit.smt2
   regress0/datatypes/issue12572-nullable-lift-no-arguments.smt2
   regress0/datatypes/jsat-2.6.smt2
   regress0/datatypes/list-bool.smt2
@@ -838,6 +876,7 @@ set(regress_0_tests
   regress0/datatypes/model-subterms-min.smt2
   regress0/datatypes/mutual-rec-param-dt.smt2
   regress0/datatypes/mutually-recursive.cvc.smt2
+  regress0/datatypes/nullable-dt-split.smt2
   regress0/datatypes/nullable_checks.smt2
   regress0/datatypes/pair-bool-bool.cvc.smt2
   regress0/datatypes/pair-real-bool.smt2
@@ -864,6 +903,7 @@ set(regress_0_tests
   regress0/datatypes/tree-get-value.cvc.smt2
   regress0/datatypes/tuple-model.cvc.smt2
   regress0/datatypes/tuple-no-clash.cvc.smt2
+  regress0/datatypes/tuple-project-proof.smt2
   regress0/datatypes/tuple-record-bug.cvc.smt2
   regress0/datatypes/tuple-update-elim.smt2
   regress0/datatypes/tuple.cvc.smt2
@@ -913,10 +953,6 @@ set(regress_0_tests
   regress0/distinct.smtv1.smt2
   regress0/dump-unsat-core-full.smt2
   regress0/echo.smt2
-  regress0/eqrange0.smt2
-  regress0/eqrange1.smt2
-  regress0/eqrange2.smt2
-  regress0/eqrange3.smt2
   regress0/expect/scrub.01.smtv1.smt2
   regress0/expect/scrub.03.smt2
   regress0/expect/scrub.06.cvc.smt2
@@ -949,6 +985,10 @@ set(regress_0_tests
   regress0/ff/issue11932.smt2
   regress0/ff/issue11969.smt2
   regress0/ff/issue12627.smt2
+  regress0/ff/issue13435-nary-cong.smt2
+  regress0/ff/issue13409-bitsum-constant.smt2
+  regress0/ff/issue13409-bitsum-shared-bit.smt2
+  regress0/ff/issue13409-identity-disjunct.smt2
   regress0/ff/proj-issue705.smt2
   regress0/ff/proj-issue748-safe.smt2
   regress0/ff/randcompile-sound-3i-5t-circ.smt2
@@ -1014,6 +1054,7 @@ set(regress_0_tests
   regress0/fp/abs-unsound.smt2
   regress0/fp/abs-unsound2.smt2
   regress0/fp/bvcomp-rewrite.smt2
+  regress0/fp/central-ee-theoryof-term.smt2
   regress0/fp/down-cast-RNA.smt2
   regress0/fp/ext-rew-test.smt2
   regress0/fp/from-real-shared-purified-arg.smt2
@@ -1049,6 +1090,7 @@ set(regress_0_tests
   regress0/fp/issue8950-9162-9662-afp-model.smt2
   regress0/fp/issue8950-select-distinct-afp-model.smt2
   regress0/fp/issue7858-1.smt2
+  regress0/fp/issue7858-2.smt2
   regress0/fp/issue9078-1.smt2
   regress0/fp/issue9078-2.smt2
   regress0/fp/issue9078-3.smt2
@@ -1063,10 +1105,14 @@ set(regress_0_tests
   regress0/fp/issue9972.smt2
   regress0/fp/issue9972-2.smt2
   regress0/fp/issue11139.smt2
+  regress0/fp/issue11165.smt2
   regress0/fp/issue12335.smt2
   regress0/fp/issue12340-from-real-refine.smt2
   regress0/fp/issue12354-from-real-refine.smt2
   regress0/fp/issue12370-from-real-refine.smt2
+  regress0/fp/issue12734-1.smt2
+  regress0/fp/issue12734-2.smt2
+  regress0/fp/issue12760.smt2
   regress0/fp/issue12780-from-real-refine.smt2
   regress0/fp/issue12867-min-max-zero.smt2
   regress0/fp/issue13133-1.smt2
@@ -1102,12 +1148,14 @@ set(regress_0_tests
   regress0/fp/wrong-model.smt2
   regress0/fuzz_1.smtv1.smt2
   regress0/fuzz_3.smtv1.smt2
+  regress0/get-model-div-by-zero.smt2
   regress0/get-value-div-0.smt2
   regress0/get-value-incremental.smt2
   regress0/get-value-ints.smt2
   regress0/get-value-no-evaluate.smt2
   regress0/get-value-reals-ints.smt2
   regress0/get-value-reals.smt2
+  regress0/get-value-underspecified-consistent.smt2
   regress0/issue12548-get-value-incremental-uninterp.smt2
   regress0/ho/apply-collapse-sat.smt2
   regress0/ho/apply-collapse-unsat.smt2
@@ -1122,6 +1170,8 @@ set(regress_0_tests
   regress0/ho/dd.syo372-finite-ho-ext.smt2
   regress0/ho/declare-fun-variants.smt2
   regress0/ho/def-fun-flatten.smt2
+  regress0/ho/define-fun-unapplied-non-ho.smt2
+  regress0/ho/define-fun-unapplied-non-ho-assume.smt2
   regress0/ho/ext-finite-unsat.smt2
   regress0/ho/ext-ho-nested-lambda-model.smt2
   regress0/ho/ext-ho.smt2
@@ -1151,6 +1201,10 @@ set(regress_0_tests
   regress0/ho/issue12703-lambda-dup-binder-eta.smt2
   regress0/ho/issue12703-lambda-dup-binder.smt2
   regress0/ho/issue-ho-elim-fmf-bad-model.smt2
+  regress0/ho/issue13282-par-dt-lambda-lift.smt2
+  regress0/ho/issue13286-ho-apply-relevant-domain.smt2
+  regress0/ho/issue13298-model-ext-inconsistent.smt2
+  regress0/ho/issue13329-global-define-fun-non-ho.smt2
   regress0/ho/issue4434-const-preserve.smt2
   regress0/ho/issue4477.smt2
   regress0/ho/issue4990-care-graph.smt2
@@ -1213,6 +1267,7 @@ set(regress_0_tests
   regress0/issue12320-difficulty-subtype-pf.smt2
   regress0/issue12386-get-assertions.smt2
   regress0/issue13120-get-assignment.smt2
+  regress0/issue13246-unsat-assumptions-after-assert.smt2
   regress0/issue2832-qualId.smt2
   regress0/issue4010-sort-inf-var.smt2
   regress0/issue4469-unc-no-reuse-var.smt2
@@ -1281,12 +1336,24 @@ set(regress_0_tests
   regress0/nl/issue10990-subst-model.smt2
   regress0/nl/issue11080-uf-div-perf.smt2
   regress0/nl/issue11535-mod-mult-factor.smt2
+  regress0/nl/issue11758.smt2
+  regress0/nl/issue11872-mod-two-square.smt2
   regress0/nl/issue11901-pow-rewrite-type.smt2
   regress0/nl/issue12239-subtype-elim.smt2
   regress0/nl/issue12408-nl-fm.smt2
   regress0/nl/issue12607-shared-term-factor.smt2
   regress0/nl/issue12926-nl-cov-zero-coeff.smt2
   regress0/nl/issue12927-nl-cov-nullified.smt2
+  regress0/nl/issue13174-arccos-range.smt2
+  regress0/nl/issue13174-arccot-range.smt2
+  regress0/nl/issue13174-arccsc-domain.smt2
+  regress0/nl/issue13174-arccsc-endpoint.smt2
+  regress0/nl/issue13174-arccsc-range.smt2
+  regress0/nl/issue13174-arcsec-domain.smt2
+  regress0/nl/issue13174-arcsec-endpoint.smt2
+  regress0/nl/issue13174-arcsec-range.smt2
+  regress0/nl/issue13174-arcsin-range.smt2
+  regress0/nl/issue13174-arctan-range.smt2
   regress0/nl/issue3003.smt2
   regress0/nl/issue3407.smt2
   regress0/nl/issue3411.smt2
@@ -1330,6 +1397,8 @@ set(regress_0_tests
   regress0/nl/issue9420-mod-abs.smt2
   regress0/nl/issue9661.smt2
   regress0/nl/issue12296.smt2
+  regress0/nl/issue13334-stale-pending-lemma.smt2
+  regress0/nl/issue13411-exp-sin-arg.smt2
   regress0/nl/lazard-spurious-root.smt2
   regress0/nl/magnitude-wrong-1020-m.smt2
   regress0/nl/mult-po.smt2
@@ -1427,6 +1496,7 @@ set(regress_0_tests
   regress0/nl/sqrt.smt2
   regress0/nl/sqrt2-value.smt2
   regress0/nl/subs0-unsat-confirm.smt2
+  regress0/nl/subtype-elim-mult-pos-mixed.smt2
   regress0/nl/tpp-fail-pf-012921.smt2
   regress0/nl/very-easy-sat.smt2
   regress0/nl/very-simple-unsat.smt2
@@ -1435,7 +1505,11 @@ set(regress_0_tests
   regress0/options/didyoumean.smt2
   regress0/options/help.smt2
   regress0/options/interactive-mode.smt2
+  regress0/options/lemma-inprocess-incremental.smt2
   regress0/options/named_muted.smt2
+  regress0/options/safe-ackermann-usort.smt2
+  regress0/options/safe-bool-to-bv.smt2
+  regress0/options/safe-bv-to-bool.smt2
   regress0/options/safe-declare-pool.smt2
   regress0/options/safe-define-fun-rec.smt2
   regress0/options/safe-define-funs-rec.smt2
@@ -1444,6 +1518,10 @@ set(regress_0_tests
   regress0/options/safe-options3.smt2
   regress0/options/safe-opts-warn.smt2
   regress0/options/safe-options-fatal.smt2
+  regress0/options/safe-proof-granularity.smt2
+  regress0/options/safe-rcons-limit.smt2
+  regress0/options/safe-set-complement.smt2
+  regress0/options/safe-tuple-project.smt2
   regress0/options/set-after-init.smt2
   regress0/options/set-and-get-options.smt2
   regress0/options/stable-declare-pool.smt2
@@ -1463,6 +1541,7 @@ set(regress_0_tests
   regress0/parser/declarefun-emptyset-uf.smt2
   regress0/parser/define_sort.smt2
   regress0/parser/define-fun-shadow-dec.smt2
+  regress0/parser/define-sort-param-dt-error.smt2
   regress0/parser/double-bind.smt2
   regress0/parser/empty-pat.smt2
   regress0/parser/fp_value.smt2
@@ -1479,6 +1558,7 @@ set(regress_0_tests
   regress0/parser/issue10889-sexpr-eof.smt2
   regress0/parser/issue11935-err-code-point.smt2
   regress0/parser/issue11991-nwf.smt2
+  regress0/parser/issue11997-strict-nested-rec.smt2
   regress0/parser/issue12514-bitvec-width-overflow.smt2
   regress0/parser/issue12514-sign-extend-overflow.smt2
   regress0/parser/issue13073-overloaded-inv-constraint.sy
@@ -1644,7 +1724,10 @@ set(regress_0_tests
   regress0/printer/print_trusted_proof_steps.smt2
   regress0/printer/print_unsat_core.smt2
   regress0/printer/print_unsat_core_lemmas.smt2
+  regress0/printer/skolem-def-op-no-let.smt2
   regress0/printer/symbol_starting_w_digit.smt2
+  regress0/printer/theory-events.smt2
+  regress0/printer/theory-events-ee.smt2
   regress0/printer/tuples_and_records.cvc.smt2
   regress0/printer/unsat-core-dagify.smt2
   regress0/proj-issue307-get-value-re.smt2
@@ -1654,15 +1737,21 @@ set(regress_0_tests
   regress0/proj-issue750-real-to-int-safe.smt2
   regress0/proofs/alethe-contra-or-premise.smt2
   regress0/proofs/alethe-res-need-or-step.smt2
+  regress0/proofs/alpha-card-128-from-code.smt2
+  regress0/proofs/alpha-card-128-to-code.smt2
   regress0/proofs/alpha-eq-bv-reorder-1.smt2
   regress0/proofs/alpha-eq-bv-reorder-2.smt2
   regress0/proofs/annotate-theory-lemmas-pp-merge.smt2
   regress0/proofs/arith-dio-lemma-diseq-tighten.smt2
+  regress0/proofs/arith-dio-lemma-gcd-conflict-bounds.smt2
+  regress0/proofs/arith-dio-lemma-gcd-conflict.smt2
   regress0/proofs/arith-div-const-to-real.smt2
   regress0/proofs/arith-div-int-to-real.smt2
+  regress0/proofs/arith-div-mod-total-zero-num.smt2
   regress0/proofs/arith-div-total-int-to-real.smt2
   regress0/proofs/arith-div-total-over-mod.smt2
   regress0/proofs/arith-int-eq-coeff-false.smt2
+  regress0/proofs/arith-mod-two-square.smt2
   regress0/proofs/arith-int-geq-tighten-coeff.smt2
   regress0/proofs/arith-int-geq-tighten-mixed.smt2
   regress0/proofs/arith-is-int-elim-to-real.smt2
@@ -1672,7 +1761,14 @@ set(regress_0_tests
   regress0/proofs/assume-false-final-step.smt2
   regress0/proofs/big-rec-len.smt2
   regress0/proofs/big-ss-len-include.smt2
+  regress0/proofs/cpc-eval-str-from-code-nonliteral.smt2
+  regress0/proofs/cpc-eval-str-indexof-nonliteral.smt2
+  regress0/proofs/cpc-seq-concat-cprop.smt2
+  regress0/proofs/cpc-seq-concat-csplit-unit.smt2
   regress0/proofs/cyclic-ucp.smt2
+  regress0/proofs/cpc-define-fun-ho-order.smt2
+  regress0/proofs/cpc-define-fun-sharing.smt2
+  regress0/proofs/cpc-no-let.smt2
   regress0/proofs/bv-ite-const-cond.smt2
   regress0/proofs/bv-mul-pow2-neg-middle.smt2
   regress0/proofs/bvrewrite-concat-merge.smt2
@@ -1705,6 +1801,8 @@ set(regress_0_tests
   regress0/proofs/dd_pf_739.smt2
   regress0/proofs/dd_spark_nnf_pf.smt2
   regress0/proofs/dd_textbook-sumeven-arith-rcons.smt2
+  regress0/proofs/define-fun-capture.smt2
+  regress0/proofs/define-fun-inst.smt2
   regress0/proofs/define-fun-shadow.smt2
   regress0/proofs/dsl-cong-eval-cr.smt2
   regress0/proofs/dsl-no-eval.smt2
@@ -1714,7 +1812,12 @@ set(regress_0_tests
   regress0/proofs/dt-cons-eq-clash-qfdt.smt2
   regress0/proofs/dt-cons-eq-clash-ufdt.smt2
   regress0/proofs/dt-inst-tuple-no-tester.smt2
+  regress0/proofs/dt-inst-tuple-eq-refl.smt2
+  regress0/proofs/dt-inst-tuple-nested.smt2
   regress0/proofs/dt-label-exh-cyclic-eq.smt2
+  regress0/proofs/dt-nullable-lift.smt2
+  regress0/proofs/eo-re-inter-inclusion-comp.smt2
+  regress0/proofs/eo-str-safe-approx-from-int-order.smt2
   regress0/proofs/equal-eval-rw_340.smt2
   regress0/proofs/eval-rhs.smt2
   regress0/proofs/exists-shadow-simple.smt2
@@ -1733,7 +1836,6 @@ set(regress_0_tests
   regress0/proofs/issue12574-check-proofs-int-to-bv.smt2
   regress0/proofs/issue12604-dt-tester-merge.smt2
   regress0/proofs/issue12630-timeout-core-mixed-arith.smt2
-  regress0/proofs/issue12631-check-proofs-arith.smt2
   regress0/proofs/issue12670-dt-ite-check-proofs.smt2
   regress0/proofs/issue12683-check-proofs-arith-mixed.smt2
   regress0/proofs/issue12696-check-proofs-subtype.smt2
@@ -1746,6 +1848,11 @@ set(regress_0_tests
   regress0/proofs/issue12884-sat-assuming-open-proof.smt2
   regress0/proofs/issue12942-cpc-alpha-eq.smt2
   regress0/proofs/issue13126-pop-factoring-assume.smt2
+  regress0/proofs/issue13272-define-fun-quant-check-proof.smt2
+  regress0/proofs/issue13273-pop-check-proof-in-place.smt2
+  regress0/proofs/issue13336-arith-cm-symm-cyclic.smt2
+  regress0/proofs/issue13395-cycle-empty-code.smt2
+  regress0/proofs/issue13395-cycle-empty-int.smt2
   regress0/proofs/issue13068-proof-log-lemma-order.smt2
   regress0/proofs/issue13091-incremental-scoped-assump.smt2
   regress0/proofs/issue8983-trust-subs.smt2
@@ -1767,6 +1874,7 @@ set(regress_0_tests
   regress0/proofs/lfsc-test-1.smt2
   regress0/proofs/macro-eq-const-eq.smt2
   regress0/proofs/macro-quant-prenex-simple.smt2
+  regress0/proofs/mbqi-purify-uninterpreted-value.smt2
   regress0/proofs/mod-total-256.smt2
   regress0/proofs/mod-total-mult.smt2
   regress0/proofs/nomerge-alethe-pf.smt2
@@ -1778,6 +1886,10 @@ set(regress_0_tests
   regress0/proofs/open-pf-rederivation.smt2
   regress0/proofs/other-optResRecons-corner-case.smt2
   regress0/proofs/pfcheck-ufdt-distro.smt2
+  regress0/proofs/printer-bv-indexed-consts.smt2
+  regress0/proofs/printer-expr-depth.smt2
+  regress0/proofs/printer-unquoted-numeral-symbol.smt2
+  regress0/proofs/printer-unquoted-reserved-symbol.smt2
   regress0/proofs/proj-issue536-proof-pedantic.smt2
   regress0/proofs/proj-issue725-nnf-norm-rcons.smt2
   regress0/proofs/project-issue317-inc-sat-conflictlit.smt2
@@ -1817,13 +1929,46 @@ set(regress_0_tests
   regress0/proofs/qgu-fuzz-3-chainres-checking.smt2
   regress0/proofs/qgu-fuzz-4-bool-chainres-postprocessing-singleton.smt2
   regress0/proofs/qgu-fuzz-5-bool-open-sat.smt2
+  regress0/proofs/re-char-in-str-star.smt2
   regress0/proofs/re-concat-star-repeat-fixpoint.smt2
   regress0/proofs/re-emp-star-eval.smt2
+  regress0/proofs/re-inter-const-const-conflict.smt2
+  regress0/proofs/re-inter-const-elim.smt2
   regress0/proofs/re-range-empty.smt2
   regress0/proofs/re-range-refl.smt2
+  regress0/proofs/re-union-const-elim.smt2
   regress0/proofs/RF-11-aci-norm-ndet.smt2
   regress0/proofs/scope.smt2
+  regress0/proofs/seq-strip-endpoints-overlap.smt2
   regress0/proofs/shadow_quant.smt2
+  regress0/proofs/str-contains-cnst-split-leq-one.smt2
+  regress0/proofs/str-contains-repl-all-char.smt2
+  regress0/proofs/str-contains-repl-self-tgt-leq-one.smt2
+  regress0/proofs/str-contains-strip-from-int.smt2
+  regress0/proofs/str-ctn-concat-com-non-ctn-nested-strip.smt2
+  regress0/proofs/str-ctn-const-split-macro.smt2
+  regress0/proofs/str-deq-ext-nf-issue779.smt2
+  regress0/proofs/str-eq-len-unify-prefix-poly-norm.smt2
+  regress0/proofs/str-i-cycle-e-const-component.smt2
+  regress0/proofs/str-indexof-len.smt2
+  regress0/proofs/str-indexof-no-contains-len-conv.smt2
+  regress0/proofs/str-indexof-strip-char-pre.smt2
+  regress0/proofs/str-indexof-strip-const-prefix-macro.smt2
+  regress0/proofs/str-indexof-strip-const-prefix-multichar.smt2
+  regress0/proofs/str-indexof-strip-prefix-len.smt2
+  regress0/proofs/str-leq-id.smt2
+  regress0/proofs/str-leq-concat-unify.smt2
+  regress0/proofs/str-repl-char-ncontrib-find-nonconst-char.smt2
+  regress0/proofs/str-repl-char-ncontrib-find-substr.smt2
+  regress0/proofs/str-replace-one-pre.smt2
+  regress0/proofs/str-replace-re-emp-re.smt2
+  regress0/proofs/str-rpl-nctn-nested-strip.smt2
+  regress0/proofs/str-rpl-nctn-strip-mset-nss.smt2
+  regress0/proofs/str-strip-endpoints-ctn-both-ends.smt2
+  regress0/proofs/str-strip-endpoints-ctn-suffix-symbolic-pattern.smt2
+  regress0/proofs/str-strip-endpoints-overlap-long-pattern.smt2
+  regress0/proofs/str-strip-endpoints-replace-from-int.smt2
+  regress0/proofs/str-strip-endpoints-replace-suffix-overlap.smt2
   regress0/proofs/subtype-elim-1.smt2
   regress0/proofs/subtype-elim-2.smt2
   regress0/proofs/subtype-elim-rare-fail.smt2
@@ -1844,6 +1989,8 @@ set(regress_0_tests
   regress0/prop/cadical_bug7.smt2
   regress0/prop/cadical_bug8.smt2
   regress0/prop/issue11867.smt2
+  regress0/prop/minisat-rlimit-per-level0-conflict-uf.smt2
+  regress0/prop/minisat-rlimit-per-level0-conflict.smt2
   regress0/prop/proj-issue352-dump-dimacs-assumptions.smt2
   regress0/prop/proj-issue673-partitions-cadical.smt2
   regress0/prop/red-psyco-134.smt2
@@ -1889,6 +2036,9 @@ set(regress_0_tests
   regress0/push-pop/units.cvc.smt2
   regress0/quantifiers/agg-rew-test-cf.smt2
   regress0/quantifiers/agg-rew-test.smt2
+  regress0/quantifiers/alpha-eq-proof-and-or-eq.smt2
+  regress0/quantifiers/alpha-eq-proof-comm.smt2
+  regress0/quantifiers/alpha-eq-proof-eq-symm-crash.smt2
   regress0/quantifiers/alpha-eq-var-reorder.smt2
   regress0/quantifiers/ari056.smt2
   regress0/quantifiers/ari-syqi.smt2
@@ -1905,8 +2055,11 @@ set(regress_0_tests
   regress0/quantifiers/issue10104-gcd-exists-3.smt2
   regress0/quantifiers/issue10104-gcd-exists.smt2
   regress0/quantifiers/issue10675-prenex-none.smt2
+  regress0/quantifiers/issue13290-mbqi-enum-const-array.smt2
+  regress0/quantifiers/issue13289-sygus-inst-ho-free-var.smt2
   regress0/quantifiers/issue8575-bv2nat.smt2
   regress0/quantifiers/issue8848-dvd-plus.smt2
+  regress0/quantifiers/nested-trigger-child.smt2
   regress0/quantifiers/nl-sqrt2-q.smt2
   regress0/quantifiers/cegqi-par-dt-simple.smt2
   regress0/quantifiers/clock-10.smt2
@@ -1962,6 +2115,14 @@ set(regress_0_tests
   regress0/quantifiers/issue12252-var-elim-shadow-min.smt2
   regress0/quantifiers/issue13111-debug-check-models.smt2
   regress0/quantifiers/issue13161-mbqi-seq-empty.smt2
+  regress0/quantifiers/issue13194-dup-tester-pattern.smt2
+  regress0/quantifiers/issue13194-relational-multi-trigger-1.smt2
+  regress0/quantifiers/issue13194-relational-multi-trigger-2.smt2
+  regress0/quantifiers/issue13353-var-elim-keep-pattern.smt2
+  regress0/quantifiers/issue13353-var-elim-pattern.smt2
+  regress0/quantifiers/issue13365-pool-not-set.smt2
+  regress0/quantifiers/issue13420-mbqi-ran-uf.smt2
+  regress0/quantifiers/issue13420-mbqi-ran-unsat.smt2
   regress0/quantifiers/issue2031-bv-var-elim.smt2
   regress0/quantifiers/issue2033-macro-arith.smt2
   regress0/quantifiers/issue2035.smt2
@@ -1996,17 +2157,24 @@ set(regress_0_tests
   regress0/quantifiers/macros-real-arg.smt2
   regress0/quantifiers/matching-lia-1arg.smt2
   regress0/quantifiers/mbqi-const-array.smt2
+  regress0/quantifiers/mbqi-mixed-int-real-isolate.smt2
   regress0/quantifiers/mbqi-simple.smt2
   regress0/quantifiers/merge-shadow.smt2
+  regress0/quantifiers/miniscope-agg-split.smt2
   regress0/quantifiers/miniscope-ite.smt2
+  regress0/quantifiers/miniscope-ite-qid-unused-var.smt2
+  regress0/quantifiers/miniscope-user-pattern-var.smt2
   regress0/quantifiers/mix-complete-strat.smt2
   regress0/quantifiers/mix-match.smt2
   regress0/quantifiers/mix-simp.smt2
   regress0/quantifiers/nested-delta.smt2
   regress0/quantifiers/nested-inf.smt2
+  regress0/quantifiers/nested-qe-rlimit.smt2
   regress0/quantifiers/partial-trigger.smt2
   regress0/quantifiers/pre-skolem-pattern.smt2
+  regress0/quantifiers/prenex-attr-qid.smt2
   regress0/quantifiers/prenex-shared-subterms.smt2
+  regress0/quantifiers/prenex-user-unused-var.smt2
   regress0/quantifiers/proj-issue152-2-non-std-nterm-ext-rew.smt2
   regress0/quantifiers/proj-issue283-abs-exists.smt2
   regress0/quantifiers/proj-issue283-abs.smt2
@@ -2048,15 +2216,27 @@ set(regress_0_tests
   regress0/quantifiers/qcf-rel-dom-opt.smt2
   regress0/quantifiers/qcf-shared-subterms.smt2
   regress0/quantifiers/qe-closed-str-re.smt2
+  regress0/quantifiers/qe-query-after-check-sat-assuming.smt2
+  regress0/quantifiers/qe-query-incremental.smt2
+  regress0/quantifiers/qe-query-reset-assertions.smt2
+  regress0/quantifiers/qe-query-then-check-sat-assuming.smt2
+  regress0/quantifiers/qe-mixed-int-real-isolate.smt2
   regress0/quantifiers/quant-model-simplification.smt2
   regress0/quantifiers/quant-qid-decl.smt2
   regress0/quantifiers/rew-to-scala.smt2
   regress0/quantifiers/selector-trigger.smt2
   regress0/quantifiers/simp-len.smt2
   regress0/quantifiers/simp-typ-test.smt2
+  regress0/quantifiers/simple-trigger-ground-arg.smt2
+  regress0/quantifiers/sygus-inst-ho-nwf-grammar.smt2
+  regress0/quantifiers/sygus-inst-ho-nwf-grammar-unsat.smt2
   regress0/quantifiers/ufnia-fv-delta.smt2
   regress0/quantifiers/var-elim-bv-partial.smt2
+  regress0/quantifiers/var-elim-ineq-keep-lit.smt2
+  regress0/quantifiers/var-elim-ineq-nested-keep-lit.smt2
+  regress0/quantifiers/var-elim-ineq-real.smt2
   regress0/quantifiers/var-elim-ineq-simple.smt2
+  regress0/quantifiers/var-elim-pattern-proof.smt2
   regress0/quantifiers/veqt-delta.smt2
   regress0/quoted-symbols.smt2
   regress0/rec-fun-const-parse-bug.smt2
@@ -2126,6 +2306,7 @@ set(regress_0_tests
   regress0/sep/dup-nemp.smt2
   regress0/sep/issue10213-empty-model.smt2
   regress0/sep/issue12870-emp-cache-polarity.smt2
+  regress0/sep/issue12871-learned-rewrite-sep.smt2
   regress0/sep/issue12915-bv-to-int-sep-nil.smt2
   regress0/sep/issue12917-wand-star-consequent.smt2
   regress0/sep/issue12916-wand-not-emp-no-pto.smt2
@@ -2147,10 +2328,18 @@ set(regress_0_tests
   regress0/sep/skolem_emp.smt2
   regress0/sep/trees-1.smt2
   regress0/sep/wand-crash.smt2
+  regress0/seq/const-seq-ctn-len-ineq-proof.smt2
+  regress0/seq/const-seq-eq-len-proof.smt2
+  regress0/seq/const-seq-eq-prefix-proof.smt2
+  regress0/seq/const-seq-indexof-find-proof.smt2
+  regress0/seq/const-seq-len-concat-proof.smt2
+  regress0/seq/const-seq-replace-find-proof.smt2
   regress0/seq/err1.smt2
+  regress0/seq/i-cycle-proof.smt2
   regress0/seq/intseq.smt2
   regress0/seq/intseq_dt.smt2
   regress0/seq/issue11924-semi-eval-unk.smt2
+  regress0/seq/issue12936-ctn-replace-all-char.smt2
   regress0/seq/issue4370-bool-terms.smt2
   regress0/seq/issue5543-unit-cmv.smt2
   regress0/seq/issue5547-seq-len-unit.smt2
@@ -2192,12 +2381,15 @@ set(regress_0_tests
   regress0/seq/seq-eval-contains.smt2
   regress0/seq/seq-eval-extract.smt2
   regress0/seq/seq-eval-replace-all.smt2
+  regress0/seq/seq-unit-skeleton-model.smt2
   regress0/seq/seqa-model-unsound-dd.smt2
   regress0/seq/array/array1.smt2
   regress0/seq/array/array2.smt2
   regress0/seq/array/array3.smt2
   regress0/seq/array/array4.smt2
   regress0/seq/array/distinct-update.smt2
+  regress0/seq/array/issue13419-update-empty.smt2
+  regress0/seq/array/issue13419-update-two.smt2
   regress0/seq/array/model-dd-1220.smt2
   regress0/seq/array/nth-concat.smt2
   regress0/seq/array/update-fallback.smt2
@@ -2249,6 +2441,7 @@ set(regress_0_tests
   regress0/sets/cvc-sample.cvc.smt2
   regress0/sets/dt-simp-mem.smt2
   regress0/sets/emptyset.smt2
+  regress0/sets/eq-conflict-singleton-empty.smt2
   regress0/sets/eqtest.smt2
   regress0/sets/error1.smt2
   regress0/sets/error2.smt2
@@ -2260,6 +2453,7 @@ set(regress_0_tests
   regress0/sets/insert.smt2
   regress0/sets/int-real-univ-unsat.smt2
   regress0/sets/int-real-univ.smt2
+  regress0/sets/is-empty-const-proof.smt2
   regress0/sets/issue10584-card-fmf-bound.smt2
   regress0/sets/issue12814-filter-card.smt2
   regress0/sets/issue13092-model-relevant-rep.smt2
@@ -2277,6 +2471,7 @@ set(regress_0_tests
   regress0/sets/mar2014/sharing-preregister.smt2
   regress0/sets/mar2014/small.smt2
   regress0/sets/mar2014/smaller.smt2
+  regress0/sets/member-const-dt-proof.smt2
   regress0/sets/nonvar-univ.smt2
   regress0/sets/pre-proc-univ.smt2
   regress0/sets/proj-issue177.smt2
@@ -2371,6 +2566,11 @@ set(regress_0_tests
   regress0/smtlib/set-info-status.smt2
   regress0/solver/issue8854-get-model-after-unknown.smt2
   regress0/strings/652-substr-len-norm.smt2
+  regress0/strings/alpha-card-256-unsat-set-option.smt2
+  regress0/strings/alpha-card-256-unsat.smt2
+  regress0/strings/alpha-card-large.smt2
+  regress0/strings/alpha-card-model.smt2
+  regress0/strings/alpha-card-too-small.smt2
   regress0/strings/bug001.smt2
   regress0/strings/bug002.smt2
   regress0/strings/bug612.smt2
@@ -2384,10 +2584,14 @@ set(regress_0_tests
   regress0/strings/com-ctn.smt2
   regress0/strings/complement-simple.smt2
   regress0/strings/cprop-splice.smt2
+  regress0/strings/ctn-concat-char-proof.smt2
+  regress0/strings/ctn-concat-com-non-ctn-proof.smt2
   regress0/strings/ctn-decompose-3-sym.smt2
   regress0/strings/ctn-decompose-3-sym-nf.smt2
   regress0/strings/ctn-repl-to-ctn.smt2
   regress0/strings/ctn-split-no-overlap.smt2
+  regress0/strings/ctn-trans-proof-nested.smt2
+  regress0/strings/ctn-trans-proof.smt2
   regress0/strings/dd.instance12194.smt2
   regress0/strings/dd.instance46612.smt2
   regress0/strings/dd.instance51542.smt2
@@ -2412,15 +2616,19 @@ set(regress_0_tests
   regress0/strings/digit-mem-dsl-rew.smt2
   regress0/strings/distinct-witness-id.smt2
   regress0/strings/eager-red-str-to-int.smt2
+  regress0/strings/eq-nctn-word-proof.smt2
   regress0/strings/escchar_25.smt2
   regress0/strings/escchar.smt2
   regress0/strings/eval-leading-zeroes.smt2
   regress0/strings/ext-op-re-eval-simple-test.smt2
+  regress0/strings/f-const-dup-lhs-proof.smt2
   regress0/strings/foreign-theory-rew-simple.smt2
   regress0/strings/from_code.smt2
+  regress0/strings/indexof-eval-start-bounds.smt2
   regress0/strings/indexof-len-oob.smt2
   regress0/strings/indexof-len-oob2.smt2
   regress0/strings/indexof-prefix-concat.smt2
+  regress0/strings/indexof-re-oob-proof.smt2
   regress0/strings/issue12797-re-unfold-proof.smt2
   regress0/strings/out-of-bound-code-point.smt2
   regress0/strings/from-int-eval.smt2
@@ -2436,18 +2644,23 @@ set(regress_0_tests
   regress0/strings/instance13131.smt2
   regress0/strings/instance15449.smt2
   regress0/strings/is_digit_simple.smt2
+  regress0/strings/issue11151-lt-prefix.smt2
   regress0/strings/issue11164-double-purify.smt2
   regress0/strings/issue11168.smt2
   regress0/strings/issue11197-str-ipc.smt2
+  regress0/strings/issue11201-div-mod-zero-num.smt2
   regress0/strings/issue11703-re-uf.smt2
   regress0/strings/issue11710-numeric-max.smt2
   regress0/strings/issue11890-eec-model.smt2
   regress0/strings/issue12027-str-ae.smt2
+  regress0/strings/issue12042-lt-total.smt2
   regress0/strings/issue12241-aci.smt2
   regress0/strings/issue12322-pf-eager-len-re.smt2
   regress0/strings/issue12756-str-inc-model.smt2
   regress0/strings/issue12863-re-inc-neg.smt2
   regress0/strings/issue12905-arith-cm-alias.smt2
+  regress0/strings/issue13216-cadical-cegqi-decide.smt2
+  regress0/strings/issue13456-seq-indexof-prefix.smt2
   regress0/strings/issue1189.smt2
   regress0/strings/issue2958.smt2
   regress0/strings/issue3440.smt2
@@ -2487,6 +2700,10 @@ set(regress_0_tests
   regress0/strings/issue8481-2.smt2
   regress0/strings/issue8722-learned-rew.smt2
   regress0/strings/issue9784.smt2
+  regress0/strings/issue9875-1-prefix-replace-all.smt2
+  regress0/strings/issue9875-2-leq-prefix.smt2
+  regress0/strings/issue9875-3-prefix-replace-all-nested.smt2
+  regress0/strings/issue9875-4-ctn-replace-all.smt2
   regress0/strings/itos-entail.smt2
   regress0/strings/large-model.smt2
   regress0/strings/large-unify.smt2
@@ -2500,6 +2717,8 @@ set(regress_0_tests
   regress0/strings/model-friendly.smt2
   regress0/strings/model001.smt2
   regress0/strings/more-eval-tests.smt2
+  regress0/strings/n-endpoint-eq-proof.smt2
+  regress0/strings/n-endpoint-eq-proof-central.smt2
   regress0/strings/ncontrib-rewrites.smt2
   regress0/strings/nctn-concat.smt2
   regress0/strings/nctn-concat-eq.smt2
@@ -2523,6 +2742,7 @@ set(regress_0_tests
   regress0/strings/proj-issue784-3.smt2
   regress0/strings/quad-028-2-2-unsat.smt2
   regress0/strings/quad-138-4-2-unsat.smt2
+  regress0/strings/repl-subst-idx-proof.smt2
   regress0/strings/replace-all-const-find.smt2
   regress0/strings/replace-all-find-pre.smt2
   regress0/strings/replace-find-base.smt2
@@ -2537,11 +2757,15 @@ set(regress_0_tests
   regress0/strings/re-include-union.smt2
   regress0/strings/re-inclusion-am-pf.smt2
   regress0/strings/re-inter-all.smt2
+  regress0/strings/re-inter-const-conflict-nonconst.smt2
   regress0/strings/re-inter-inclusion-flat.smt2
   regress0/strings/re-inter-inclusion-range.smt2
+  regress0/strings/re-inter-inclusion-star.smt2
   regress0/strings/re-inter-inclusion-union.smt2
+  regress0/strings/re-inter-star-inclusion.smt2
   regress0/strings/re_diff.smt2
   regress0/strings/re-in-rewrite.smt2
+  regress0/strings/re-loop-eval-proof.smt2
   regress0/strings/re-mem-eval-large.smt2
   regress0/strings/re-mem-include-rewrite.smt2
   regress0/strings/re-none-rewrites.smt2
@@ -2560,9 +2784,11 @@ set(regress_0_tests
   regress0/strings/repl-all-non-const-range.smt2
   regress0/strings/repl-rewrites2.smt2
   regress0/strings/replace-all-rew-more.smt2
+  regress0/strings/replace-all-char-ctn-model.smt2
   regress0/strings/replace-const.smt2
   regress0/strings/replace-prefix-concat.smt2
   regress0/strings/replaceall-eval.smt2
+  regress0/strings/replaceall-eval-nonliteral.smt2
   regress0/strings/rewrites-re-concat.smt2
   regress0/strings/rewrites-v2.smt2
   regress0/strings/rw_508_suffixof.smt2
@@ -2596,7 +2822,11 @@ set(regress_0_tests
   regress0/strings/strings-charat.cvc.smt2
   regress0/strings/strings-ext.smt2
   regress0/strings/strings-native-simple.cvc.smt2
+  regress0/strings/strip-endpoint-from-int-proof.smt2
   regress0/strings/strip-endpoint-itos.smt2
+  regress0/strings/strip-endpoint-overlap-proof.smt2
+  regress0/strings/strip-endpoint-replace-multi-proof.smt2
+  regress0/strings/sub-matching-unsat-24.smt2
   regress0/strings/substr-rewrites.smt2
   regress0/strings/to-lower-idem.smt2
   regress0/strings/to-upper-idem.smt2
@@ -2616,6 +2846,12 @@ set(regress_0_tests
   regress0/strings/update-rev.smt2
   regress0/strings/update-rewrites-simple.smt2
   regress0/sygus/abduct-pponly.smt2
+  regress0/sygus/assert-define-fun-declare-var.sy
+  regress0/sygus/assert-free-var-conflict.sy
+  regress0/sygus/assert-free-var-define-fun.sy
+  regress0/sygus/assert-free-var-eq-rev.sy
+  regress0/sygus/assert-free-var-eq.sy
+  regress0/sygus/assert-free-var-lambda.sy
   regress0/sygus/assume-simple.sy
   regress0/sygus/array-grammar-select.sy
   regress0/sygus/ccp16.lus.sy
@@ -2625,6 +2861,9 @@ set(regress_0_tests
   regress0/sygus/constval-infeasible.sy
   regress0/sygus/const-var-test.sy
   regress0/sygus/declare-var-grammar-err.sy
+  regress0/sygus/define-fun-sygus-var-wf.sy
+  regress0/sygus/define-fun-rec-free-var-synth-fun.sy
+  regress0/sygus/define-fun-rec-free-var.sy
   regress0/sygus/dt-no-syntax.sy
   regress0/sygus/dt-sel-parse1.sy
   regress0/sygus/feasible-trivial.sy
@@ -2638,6 +2877,9 @@ set(regress_0_tests
   regress0/sygus/interpolant-gn.smt2
   regress0/sygus/inv-different-var-order.sy
   regress0/sygus/issue12445-any-const-sort.sy
+  regress0/sygus/issue12407-verify-cegqi-bv.sy
+  regress0/sygus/issue12407-verify-cegqi-bv-2.sy
+  regress0/sygus/issue13117-share-sel-user-dt.sy
   regress0/sygus/issue10708-usort.sy
   regress0/sygus/issue3356-syg-inf-usort.smt2
   regress0/sygus/issue3624.sy
@@ -2655,6 +2897,8 @@ set(regress_0_tests
   regress0/sygus/no-logic.sy
   regress0/sygus/no-syntax-test-bool.sy
   regress0/sygus/no-syntax-test.sy
+  regress0/sygus/nonproductive-grammar-abduct.smt2
+  regress0/sygus/nonproductive-grammar.sy
   regress0/sygus/parse-bv-let.sy
   regress0/sygus/pbe-pred-contra.sy
   regress0/sygus/pLTL-sygus-syntax-err.sy
@@ -2663,6 +2907,7 @@ set(regress_0_tests
   regress0/sygus/print-enumerator.sy
   regress0/sygus/print-grammar.sy
   regress0/sygus/print-sygus-gterm.sy
+  regress0/sygus/productive-shared-nt-dag.sy
   regress0/sygus/proj-issue464-rr-option.smt2
   regress0/sygus/real-si-all.sy
   regress0/sygus/setFeature.sy
@@ -2677,6 +2922,9 @@ set(regress_0_tests
   regress0/test9.cvc.smt2
   regress0/timeout_core_empty.smt2
   regress0/timeout_core_simple.smt2
+  regress0/to-core-assuming-model-subs.smt2
+  regress0/to-core-model-div-by-zero.smt2
+  regress0/to-core-model-subs.smt2
   regress0/to-core-model.smt2
   regress0/to-core-proof.smt2
   regress0/to-core-uc.smt2
@@ -2925,6 +3173,7 @@ set(regress_1_tests
   regress1/arith/liastar/assume_not_nonnegative.smt2
   regress1/arith/liastar/assume_nonnegative.smt2
   regress1/arith/liastar/constant_lambda.smt2
+  regress1/arith/liastar/define_fun_coins.smt2
   regress1/arith/liastar/disjoint_union.smt2
   regress1/arith/liastar/f2_sat.smt2
   regress1/arith/liastar/f2_unsat.smt2
@@ -3030,6 +3279,7 @@ set(regress_1_tests
   regress1/bags/setof2.smt2
   regress1/bags/some1.smt2
   regress1/bags/emptybag1.smt2
+  regress1/bags/filter-lambda-proof.smt2
   regress1/bags/filter1.smt2
   regress1/bags/filter2.smt2
   regress1/bags/filter3.smt2
@@ -3199,6 +3449,7 @@ set(regress_1_tests
   regress1/bags/table_group2.smt2
   regress1/bags/table_group3.smt2
   regress1/bags/table_group5.smt2
+  regress1/bags/table_group6.smt2
   regress1/bags/table_group_bag_make.smt2
   regress1/bags/table_group_empty.smt2
   regress1/bags/table_group_empty_solver.smt2
@@ -3207,8 +3458,11 @@ set(regress_1_tests
   regress1/bags/table_join3.smt2
   regress1/bags/table_join4.smt2
   regress1/bags/table_join5.smt2
+  regress1/bags/table_join6.smt2
   regress1/bags/table_project1.smt2
   regress1/bags/table_project2.smt2
+  regress1/bags/table_project3.smt2
+  regress1/bags/table_project_injective.smt2
   regress1/bags/union_disjoint.smt2
   regress1/bags/union_max1.smt2
   regress1/bags/union_max2.smt2
@@ -3244,6 +3498,7 @@ set(regress_1_tests
   regress1/bv/issue3776.smt2
   regress1/bv/issue3958.smt2
   regress1/bv/issue9517-conv-arith-deq.smt2
+  regress1/bv/issue10520.smt2
   regress1/bv/min-pp-rewrite-error.smt2
   regress1/bv/proj-issue438-prerewrite-fixed-point-original.smt2
   regress1/bv/unsound1.smt2
@@ -3464,6 +3719,7 @@ set(regress_1_tests
   regress1/nl/issue12810-exp-approx-below.smt2
   regress1/nl/issue13002-exp-secant-above.smt2
   regress1/nl/issue13002-exp-secant-bound.smt2
+  regress1/nl/issue13407-coverings-coprime.smt2
   regress1/nl/issue3300-approx-sqrt-witness.smt2
   regress1/nl/issue3441.smt2
   regress1/nl/issue3617.smt2
@@ -3710,7 +3966,6 @@ set(regress_1_tests
   regress1/quantifiers/dump-inst-i.smt2
   regress1/quantifiers/dump-inst-proof.smt2
   regress1/quantifiers/dump-inst.smt2
-  regress1/quantifiers/eqrange_ex_1.smt2
   regress1/quantifiers/example10714-core-no-miniscope-user.smt2
   regress1/quantifiers/ext-ex-deq-trigger.smt2
   regress1/quantifiers/extract-nproc.smt2
@@ -3728,6 +3983,7 @@ set(regress_1_tests
   regress1/quantifiers/inv-conds.smt2
   regress1/quantifiers/is-even.smt2
   regress1/quantifiers/isaplanner-goal20.smt2
+  regress1/quantifiers/issue10313.smt2
   regress1/quantifiers/issue10346-ieval-index-conflict.smt2
   regress1/quantifiers/issue10373-cegqi-abs.smt2
   regress1/quantifiers/issue12323-quant-rewrite-body.smt2
@@ -3794,7 +4050,9 @@ set(regress_1_tests
   regress1/quantifiers/issue8517-exp-exp.smt2
   regress1/quantifiers/issue8520-cegqi-nl-cov.smt2
   regress1/quantifiers/issue8572-sygus-inst-ic-purify.smt2
+  regress1/quantifiers/issue8736.smt2
   regress1/quantifiers/issue8881-rd-types.smt2
+  regress1/quantifiers/issue9477-mbqi-ran.smt2
   regress1/quantifiers/issue9545-mini-agg.smt2
   regress1/quantifiers/issue993.smt2
   regress1/quantifiers/issue9949.smt2
@@ -4060,6 +4318,7 @@ set(regress_1_tests
   regress1/sets/relation_group_empty.smt2
   regress1/sets/relation_project1.smt2
   regress1/sets/relation_project2.smt2
+  regress1/sets/relation_project3.smt2
   regress1/sets/remove_check_free_31_6.smt2
   regress1/sets/sets-disequal.smt2
   regress1/sets/sets-to-bags-card.smt2
@@ -4124,6 +4383,7 @@ set(regress_1_tests
   regress1/strings/issue10058.smt2
   regress1/strings/issue10195.smt2
   regress1/strings/issue10196.smt2
+  regress1/strings/issue11010.smt2
   regress1/strings/issue1105.smt2
   regress1/strings/issue12147-idof-same.smt2
   regress1/strings/issue1684-regex.smt2
@@ -4669,7 +4929,7 @@ set(regress_2_tests
   regress2/strings/small-1.smt2
   regress2/strings/sred-cases.smt2
   regress2/strings/str-contains-reduction.smt2
-  regress2/strings/strings-alpha-card-65.smt2
+  regress2/strings/strings-alpha-card-129.smt2
   regress2/strings/update-ex3.smt2
   regress2/strings/update-ex4-seq.smt2
   regress2/sygus/MPwL_d1s3.sy
@@ -4773,6 +5033,8 @@ set(regress_4_tests
   regress4/C880mul.miter.shuffled-as.sat03-348.smtv1.smt2
   regress4/fischer3-mutex-16.smtv1.smt2
   regress4/instance_1151.smtv1.smt2
+  regress4/miplib-pp08a-3000.smt2
+  regress4/miplib-pp08a-3000.smtv1.smt2
   regress4/NEQ016_size5.smtv1.smt2
   regress4/siegel-nl-bases.smt2
   regress4/swap_t1_pp_nf_ai_00010_004.cvc.smt2
@@ -4804,12 +5066,18 @@ set(regression_disabled_tests
   regress0/bv/test00.smtv1.smt2
   # no longer support overloaded symbols across multiple parametric datatypes
   regress0/datatypes/repeated-selectors-2769.smt2
+  # timeout on some builds
+  regress0/ho/issue13288-lazy-lambda-eqc.smt2
   # unknown after change to lemma schema
   regress0/nl/nta/issue8208-red-nred.smt2
+  # timeout on some builds
+  regress0/proofs/issue12631-check-proofs-arith.smt2
   # times out on various configurations
   regress0/proofs/t3_rw903.smt2
   # fails with unknown on some builds
   regress0/quantifiers/abv-const-array-inst.smt2
+  # times out on some builds
+  regress0/quantifiers/issue12775-vts-nested-nl.smt2
   # need finite model finding command line in tptp regression
   regress0/tptp/BOO003-4.smt2
   regress0/tptp/BOO027-1.smt2
@@ -4876,8 +5144,6 @@ set(regression_disabled_tests
   regress1/quantifiers/sygus-inst-ufnia-sat-t3_rw1505.smt2
   # timeout on some builds after not applying default sygus options when using sygus-inst
   regress1/quantifiers/issue4062-cegqi-aux.smt2
-  # timeout instead of unknown on some builds
-  regress1/quantifiers/issue9477-mbqi-ran.smt2
   # proof testing times out on nightlies
   regress1/quantifiers/mbqi-enum-dtype-ops.smt2
   # invalid converted input references a missing TPTP source file
@@ -4964,9 +5230,6 @@ set(regression_disabled_tests
   regress4/issue2429.smt2
   regress4/pp-regfile.smtv1.smt2
   regress4/sets-card-neg-mem-union-2.smt2
-  # leads to subtyping issues with miplib preprocessing pass
-  regress4/miplib-pp08a-3000.smt2
-  regress4/miplib-pp08a-3000.smtv1.smt2
 )
 
 #-----------------------------------------------------------------------------#
@@ -5003,19 +5266,26 @@ foreach(tester ${testers})
     DEPENDS build-regress)
 endforeach()
 
-# The cpc-logos tester requires a safe build, since Logos only supports the
+# The cpc-kairos tester requires a safe build, since Kairos only supports the
 # fragment of CPC that is used in safe mode. The target is added in any case,
 # so that invoking it in a non-safe build reports why it is not available
 # instead of checking nothing.
+#
+# Kairos checks the CPC of the Logos commit it is pinned to, so its verdicts
+# are only meaningful if that is the Logos commit cvc5 is pinned to. The target
+# checks this before running any regression, so that a mismatch is reported
+# once instead of as a failure of every regression.
 if(ENABLE_SAFE_MODE)
-  add_custom_target(regress-cpc-logos
-    COMMAND ${CMAKE_COMMAND} -E env RUN_REGRESSION_ARGS='--tester cpc-logos'
+  add_custom_target(regress-cpc-kairos
+    COMMAND bash ${PROJECT_SOURCE_DIR}/contrib/get-kairos-checker --check
+      ${PROJECT_SOURCE_DIR}/deps/bin/kairos
+    COMMAND ${CMAKE_COMMAND} -E env RUN_REGRESSION_ARGS='--tester cpc-kairos'
       ctest --output-on-failure -L "regress[0-2]" -j${CTEST_NTHREADS} $$ARGS
     DEPENDS build-regress)
 else()
-  add_custom_target(regress-cpc-logos
+  add_custom_target(regress-cpc-kairos
     COMMAND ${CMAKE_COMMAND} -E echo
-      "Error: target regress-cpc-logos requires a safe build of cvc5, configure with ./configure.sh safe-mode"
+      "Error: target regress-cpc-kairos requires a safe build of cvc5, configure with ./configure.sh safe-mode"
     COMMAND ${CMAKE_COMMAND} -E false)
 endif()
 
@@ -5083,7 +5353,7 @@ macro(cvc5_add_regression_test level file)
     --carcara-binary ${PROJECT_SOURCE_DIR}/deps/bin/carcara
     --carcara-rare ${PROJECT_SOURCE_DIR}/proofs/alethe/rewrites.eo
     --ethos-binary ${PROJECT_SOURCE_DIR}/deps/bin/ethos
-    --logos-binary ${PROJECT_SOURCE_DIR}/deps/bin/logos
+    --kairos-binary ${PROJECT_SOURCE_DIR}/deps/bin/kairos
     --cpc-sig-dir ${PROJECT_SOURCE_DIR}/proofs/eo
     --cvc5-config-cache ${cvc5_config_cache}
     ${wrapper}

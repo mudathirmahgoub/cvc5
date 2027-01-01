@@ -45,7 +45,11 @@ TheoryBags::TheoryBags(Env& env, OutputChannel& out, Valuation valuation)
       d_solver(env, d_state, d_im),
       d_factsLearner(env),
       d_cpacb(*this),
-      d_strat(this, &d_solver, &d_state, &d_im)
+      d_strat(this, &d_solver, &d_state, &d_im),
+      d_checker(nodeManager()),
+      d_epg(env.isTheoryProofProducing()
+                ? new EagerProofGenerator(env, nullptr, "bags::TheoryBags::epg")
+                : nullptr)
 {
   // use the official theory state and inference manager objects
   d_theoryState = &d_state;
@@ -68,7 +72,7 @@ TheoryRewriter* TheoryBags::getTheoryRewriter()
   return &d_rewriter;
 }
 
-ProofRuleChecker* TheoryBags::getProofChecker() { return nullptr; }
+ProofRuleChecker* TheoryBags::getProofChecker() { return &d_checker; }
 
 bool TheoryBags::needsEqualityEngine(EeSetupInfo& esi)
 {
@@ -153,6 +157,11 @@ TrustNode TheoryBags::ppRewrite(TNode atom, std::vector<SkolemLemma>& lems)
     {
       Node ret = BagReduction::reduceProjectOperator(atom);
       Trace("bags::ppr") << "reduce(" << atom << ") = " << ret << std::endl;
+      if (d_epg != nullptr)
+      {
+        return d_epg->mkTrustNodeRewrite(
+            atom, ret, ProofRewriteRule::BAGS_TABLE_PROJECT_ELIM);
+      }
       return TrustNode::mkTrustRewrite(atom, ret, nullptr);
     }
     default: return TrustNode::null();
@@ -542,7 +551,7 @@ void TheoryBags::processCarePairArgs(TNode a, TNode b)
               << "Should split on : " << x << "==" << y << std::endl;
           Node equal = x.eqNode(y);
           Node lemma = equal.orNode(equal.notNode());
-          d_im.lemma(lemma, InferenceId::BAGS_CG_SPLIT);
+          d_im.lemmaWithProof(lemma, InferenceId::BAGS_CG_SPLIT);
         }
       }
     }

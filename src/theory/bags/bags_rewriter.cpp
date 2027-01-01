@@ -3928,15 +3928,15 @@ bool BagsRewriter::mayBecomeIntersection(const Node& A, const Node& c) const
         std::vector<Node> conjuncts;
         Node known = d_rewriter->rewrite(assumeNonNull(dv, v, nullable));
         known = d_rewriter->rewrite(normalizeEmptiness(known));
-        for (const Node& c : {dv, known})
+        for (const Node& form : {dv, known})
         {
-          if (c.getKind() == Kind::AND)
+          if (form.getKind() == Kind::AND)
           {
-            conjuncts.insert(conjuncts.end(), c.begin(), c.end());
+            conjuncts.insert(conjuncts.end(), form.begin(), form.end());
           }
           else
           {
-            conjuncts.push_back(c);
+            conjuncts.push_back(form);
           }
         }
         for (const Node& q : conjuncts)
@@ -6781,9 +6781,14 @@ BagsRewriteResponse BagsRewriter::postRewriteProduct(const TNode& n) const
   };
   Node first = n[0];
   Node second = n[1].getKind() == Kind::TABLE_PRODUCT ? n[1][0] : n[1];
-  if (first.getKind() != Kind::TABLE_PRODUCT && id(second) < id(first))
+  if (first.getKind() != Kind::TABLE_PRODUCT)
   {
-    return rewriteProductSwap(n);
+    uint64_t firstId = id(first);
+    uint64_t secondId = id(second);
+    if (secondId < firstId)
+    {
+      return rewriteProductSwap(n);
+    }
   }
   return BagsRewriteResponse(n, Rewrite::NONE);
 }
@@ -10804,6 +10809,8 @@ int BagsRewriter::nullAwareStepKind(const Node& step,
     to = {some(a), some(b)};
   }
   Node c = d_rewriter->rewrite(replace(inner[2], from, to));
+  Node someA = some(a);
+  Node someB = some(b);
   auto is = [&](const Node& d) { return c == d_rewriter->rewrite(d); };
   if (is(some(d_nm->mkNode(Kind::ADD, a, b))))
   {
@@ -10816,13 +10823,13 @@ int BagsRewriter::nullAwareStepKind(const Node& step,
   {
     Node test = d_nm->mkNode(k, a, b);
     bool less = k == Kind::LEQ || k == Kind::LT;
-    if (is(d_nm->mkNode(Kind::ITE, test, some(a), some(b)))
+    if (is(d_nm->mkNode(Kind::ITE, test, someA, someB))
         || is(some(d_nm->mkNode(Kind::ITE, test, a, b))))
     {
       arg = A;
       return less ? 1 : 2;
     }
-    if (is(d_nm->mkNode(Kind::ITE, test, some(b), some(a)))
+    if (is(d_nm->mkNode(Kind::ITE, test, someB, someA))
         || is(some(d_nm->mkNode(Kind::ITE, test, b, a))))
     {
       arg = A;

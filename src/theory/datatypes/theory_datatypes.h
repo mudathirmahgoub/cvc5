@@ -21,6 +21,7 @@
 #include "context/cdlist.h"
 #include "expr/attribute.h"
 #include "expr/node_trie.h"
+#include "proof/eager_proof_generator.h"
 #include "theory/care_pair_argument_callback.h"
 #include "theory/datatypes/datatypes_rewriter.h"
 #include "theory/datatypes/inference_manager.h"
@@ -144,8 +145,6 @@ class TheoryDatatypes : public Theory
   /** selector apps for eqch equivalence class */
   NodeUIntMap d_selector_apps;
   std::map<Node, std::vector<Node> > d_selector_apps_data;
-  /** The conflict node */
-  Node d_conflictNode;
   /**
    * User-context dependent cache for which terms we have called
    * registerInitialLemmas(...) on.
@@ -153,8 +152,6 @@ class TheoryDatatypes : public Theory
   BoolMap d_initialLemmaCache;
   /** All the function terms that the theory has seen */
   context::CDList<TNode> d_functionTerms;
-  /** uninterpreted constant to variable map */
-  std::map<Node, Node> d_uc_to_fresh_var;
 
  private:
   /** singleton lemmas (for degenerate co-datatype case) */
@@ -176,11 +173,6 @@ class TheoryDatatypes : public Theory
   TNode getEqcConstructor(TNode r);
 
  protected:
-  void addCarePairs(TNodeTrie* t1,
-                    TNodeTrie* t2,
-                    unsigned arity,
-                    unsigned depth,
-                    unsigned& n_pairs);
   /** compute care graph */
   void computeCareGraph() override;
 
@@ -325,6 +317,8 @@ class TheoryDatatypes : public Theory
   DatatypesProofRuleChecker d_checker;
   /** The care pair argument callback, used for theory combination */
   CarePairArgumentCallback d_cpacb;
+  /** Proves the expansion of nullable.lift, if proofs are enabled */
+  std::unique_ptr<EagerProofGenerator> d_epg;
 }; /* class TheoryDatatypes */
 
 }  // namespace datatypes

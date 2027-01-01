@@ -130,6 +130,12 @@ class BagsRewriter : public TheoryRewriter
    * (FILTER_COUNT_POSITIVE). See the rewrite rules for these kinds below.
    */
   RewriteResponse preRewrite(TNode n) override;
+  /**
+   * Rewrite n based on the proof rewrite rule id, which is
+   * ProofRewriteRule::BAGS_TABLE_PROJECT_ELIM, the reduction of table.project
+   * that TheoryBags::ppRewrite applies.
+   */
+  Node rewriteViaRule(ProofRewriteRule id, const Node& n) override;
 
   /**
    * Adds to facts the key or the NOT NULL column that the literal lit states

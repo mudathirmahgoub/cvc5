@@ -64,6 +64,13 @@ SequencesRewriter::SequencesRewriter(NodeManager* nm,
                            TheoryRewriteCtx::PRE_DSL);
   registerProofRewriteRule(ProofRewriteRule::MACRO_SUBSTR_STRIP_SYM_LENGTH,
                            TheoryRewriteCtx::POST_DSL);
+  registerProofRewriteRule(ProofRewriteRule::MACRO_STR_INDEXOF_STRIP_SYM_LENGTH,
+                           TheoryRewriteCtx::POST_DSL);
+  registerProofRewriteRule(
+      ProofRewriteRule::MACRO_STR_INDEXOF_STRIP_CONST_PREFIX,
+      TheoryRewriteCtx::POST_DSL);
+  registerProofRewriteRule(ProofRewriteRule::MACRO_STR_CTN_CONST_SPLIT,
+                           TheoryRewriteCtx::POST_DSL);
   registerProofRewriteRule(ProofRewriteRule::STR_CTN_MULTISET_SUBSET,
                            TheoryRewriteCtx::DSL_SUBCALL);
   registerProofRewriteRule(ProofRewriteRule::MACRO_STR_EQ_LEN_UNIFY_PREFIX,
@@ -90,6 +97,10 @@ SequencesRewriter::SequencesRewriter(NodeManager* nm,
                            TheoryRewriteCtx::POST_DSL);
   registerProofRewriteRule(ProofRewriteRule::MACRO_STR_COMPONENT_CTN,
                            TheoryRewriteCtx::POST_DSL);
+  // MACRO_STR_COMPONENT_NCTN is used during subcalls, since it may be used to
+  // prove conditions of RARE rules, e.g. for str-eq-ctn-full-false1.
+  registerProofRewriteRule(ProofRewriteRule::MACRO_STR_COMPONENT_NCTN,
+                           TheoryRewriteCtx::DSL_SUBCALL);
   registerProofRewriteRule(ProofRewriteRule::SEQ_EVAL_OP,
                            TheoryRewriteCtx::DSL_SUBCALL);
   // make back pointer to this (for rewriting contains)
@@ -115,6 +126,15 @@ Node SequencesRewriter::rewriteViaRule(ProofRewriteRule id, const Node& n)
     case ProofRewriteRule::STR_IN_RE_SIGMA: return rewriteViaStrInReSigma(n);
     case ProofRewriteRule::STR_IN_RE_SIGMA_STAR:
       return rewriteViaStrInReSigmaStar(n);
+    case ProofRewriteRule::MACRO_STR_INDEXOF_STRIP_SYM_LENGTH:
+    {
+      std::vector<Node> ch1, ch2;
+      return rewriteViaMacroStrIndexofStripSymLength(n, ch1, ch2);
+    }
+    case ProofRewriteRule::MACRO_STR_INDEXOF_STRIP_CONST_PREFIX:
+      return rewriteViaMacroStrIndexofStripConstPrefix(n);
+    case ProofRewriteRule::MACRO_STR_CTN_CONST_SPLIT:
+      return rewriteViaMacroStrCtnConstSplit(n);
     case ProofRewriteRule::MACRO_SUBSTR_STRIP_SYM_LENGTH:
     {
       // Rewrite without using the rewriter as a subutility, which ensures
@@ -192,6 +212,8 @@ Node SequencesRewriter::rewriteViaRule(ProofRewriteRule id, const Node& n)
     break;
     case ProofRewriteRule::MACRO_STR_IN_RE_INCLUSION:
       return rewriteViaMacroStrInReInclusion(n);
+    case ProofRewriteRule::MACRO_STR_COMPONENT_NCTN:
+      return rewriteViaMacroStrComponentNctn(n);
     case ProofRewriteRule::MACRO_STR_SPLIT_CTN:
       return rewriteViaMacroStrSplitCtn(n);
     case ProofRewriteRule::MACRO_STR_STRIP_ENDPOINTS:
@@ -669,29 +691,32 @@ Node SequencesRewriter::rewriteConcat(Node node)
   Trace("strings-rewrite-debug")
       << "Strings::rewriteConcat start " << node << std::endl;
   std::vector<Node> node_vec;
-  Node preNode = Node::null();
+  // The current run of constant children. We combine it into one constant
+  // when the run ends, since combining the constants one at a time would take
+  // quadratic time in the length of the run.
+  std::vector<Node> preNodes;
+  auto mkPreNode = [&preNodes]() {
+    return preNodes.size() == 1 ? preNodes[0] : Word::mkWordFlatten(preNodes);
+  };
   for (Node tmpNode : node)
   {
     if (tmpNode.getKind() == Kind::STRING_CONCAT)
     {
       unsigned j = 0;
       // combine the first term with the previous constant if applicable
-      if (!preNode.isNull())
+      if (!preNodes.empty())
       {
         if (tmpNode[0].isConst())
         {
-          std::vector<Node> wvec;
-          wvec.push_back(preNode);
-          wvec.push_back(tmpNode[0]);
-          preNode = Word::mkWordFlatten(wvec);
-          node_vec.push_back(preNode);
+          preNodes.push_back(tmpNode[0]);
+          node_vec.push_back(mkPreNode());
         }
         else
         {
-          node_vec.push_back(preNode);
+          node_vec.push_back(mkPreNode());
           node_vec.push_back(tmpNode[0]);
         }
-        preNode = Node::null();
+        preNodes.clear();
         ++j;
       }
       // insert the middle terms to node_vec
@@ -704,34 +729,29 @@ Node SequencesRewriter::rewriteConcat(Node node)
     }
     if (!tmpNode.isConst())
     {
-      if (!preNode.isNull())
+      if (!preNodes.empty())
       {
-        if (preNode.isConst() && !Word::isEmpty(preNode))
+        Node preNode = mkPreNode();
+        if (!Word::isEmpty(preNode))
         {
           node_vec.push_back(preNode);
         }
-        preNode = Node::null();
+        preNodes.clear();
       }
       node_vec.push_back(tmpNode);
     }
     else
     {
-      if (preNode.isNull())
-      {
-        preNode = tmpNode;
-      }
-      else
-      {
-        std::vector<Node> vec;
-        vec.push_back(preNode);
-        vec.push_back(tmpNode);
-        preNode = Word::mkWordFlatten(vec);
-      }
+      preNodes.push_back(tmpNode);
     }
   }
-  if (!preNode.isNull() && (!preNode.isConst() || !Word::isEmpty(preNode)))
+  if (!preNodes.empty())
   {
-    node_vec.push_back(preNode);
+    Node preNode = mkPreNode();
+    if (!Word::isEmpty(preNode))
+    {
+      node_vec.push_back(preNode);
+    }
   }
 
   TypeNode tn = node.getType();
@@ -1560,6 +1580,52 @@ Node SequencesRewriter::rewriteViaMacroSubstrStripSymLength(const Node& node,
   return sent.rewriteViaMacroSubstrStripSymLength(node, rule, ch1, ch2);
 }
 
+Node SequencesRewriter::rewriteViaMacroStrComponentNctn(const Node& n)
+{
+  if (n.getKind() != Kind::STRING_CONTAINS)
+  {
+    return Node::null();
+  }
+  std::vector<Node> nc2;
+  utils::getConcat(n[1], nc2);
+  if (nc2.size() <= 1)
+  {
+    // A constant component may itself be the subgoal of a non-containment
+    // proof. Only recurse if stripping endpoints makes progress.
+    if (n[1].isConst() && Word::getLength(n[1]) > 1
+        && n[0].getKind() == Kind::STRING_CONCAT)
+    {
+      std::vector<Node> nb, nrem, ne;
+      Node rem = rewriteViaMacroStrStripEndpoints(n, nb, nrem, ne);
+      if (!rem.isNull() && rem != n)
+      {
+        Node res = d_stringsEntail.checkContains(rem[0], rem[1]);
+        if (!res.isNull() && !res.getConst<bool>())
+        {
+          return res;
+        }
+      }
+    }
+    return Node::null();
+  }
+  for (const Node& c : nc2)
+  {
+    // Other components are handled by the RARE rule
+    // str-contains-concat-find-contra, which cannot match a constant of length
+    // greater than one, since RARE matching splits constants into characters.
+    if (!c.isConst() || Word::getLength(c) <= 1)
+    {
+      continue;
+    }
+    Node ctnConst = d_stringsEntail.checkContains(n[0], c);
+    if (!ctnConst.isNull() && !ctnConst.getConst<bool>())
+    {
+      return nodeManager()->mkConst(false);
+    }
+  }
+  return Node::null();
+}
+
 Node SequencesRewriter::rewriteViaMacroStrInReInclusion(const Node& n)
 {
   if (n.getKind() != Kind::STRING_IN_REGEXP)
@@ -1811,6 +1877,150 @@ Node SequencesRewriter::rewriteViaMacroReInterUnionConstElim(const Node& n,
   return Node::null();
 }
 
+Node SequencesRewriter::rewriteViaMacroStrIndexofStripSymLength(
+    const Node& n,
+    std::vector<Node>& ch1,
+    std::vector<Node>& ch2,
+    bool checkCtn)
+{
+  if (n.getKind() != Kind::STRING_INDEXOF)
+  {
+    return Node::null();
+  }
+  NodeManager* nm = nodeManager();
+  Node len0 = nm->mkNode(Kind::STRING_LENGTH, n[0]);
+  // To show that the first argument definitely contains the second, the
+  // index must be a valid index in the first argument. This ensures that
+  // (str.indexof t "" n) is not rewritten to something other than -1 when n
+  // is beyond the length of t.
+  if (!d_arithEntail.check(n[2]) || !d_arithEntail.check(len0, n[2]))
+  {
+    return Node::null();
+  }
+  if (checkCtn)
+  {
+    Node cmp = d_stringsEntail.checkContains(mkSuffixFrom(n[0], n[2]), n[1]);
+    if (cmp.isNull() || !cmp.getConst<bool>())
+    {
+      return Node::null();
+    }
+  }
+  ch1.clear();
+  ch2.clear();
+  utils::getConcat(n[0], ch2);
+  Node newLen = n[2];
+  if (!d_stringsEntail.stripSymbolicLength(ch2, ch1, 1, newLen))
+  {
+    return Node::null();
+  }
+  // For example:
+  // z>=str.len( x1 ) and str.len( str.++( x1, x2 ) )>=z and
+  // str.contains( str.substr( str.++( x1, x2 ), z, ... ), y )-->true
+  // implies
+  // str.indexof( str.++( x1, x2 ), y, z ) --->
+  // str.len( x1 ) + str.indexof( x2, y, z' )
+  // where z' is equivalent to z-str.len(x1).
+  TypeNode stype = n[0].getType();
+  Node lenPre = nm->mkNode(Kind::STRING_LENGTH, utils::mkConcat(ch1, stype));
+  Node rem = utils::mkConcat(ch2, stype);
+  // note that newLen is equivalent to n[2] - lenPre
+  return nm->mkNode(
+      Kind::ADD, lenPre, nm->mkNode(Kind::STRING_INDEXOF, rem, n[1], newLen));
+}
+
+Node SequencesRewriter::rewriteViaMacroStrIndexofStripConstPrefix(const Node& n,
+                                                                  bool checkCtn)
+{
+  if (n.getKind() != Kind::STRING_INDEXOF || !n[2].isConst()
+      || n[2].getConst<Rational>().sgn() != 0)
+  {
+    return Node::null();
+  }
+  std::vector<Node> children0;
+  utils::getConcat(n[0], children0);
+  if (!children0[0].isConst())
+  {
+    return Node::null();
+  }
+  if (checkCtn)
+  {
+    Node cmp = d_stringsEntail.checkContains(n[0], n[1]);
+    if (cmp.isNull() || !cmp.getConst<bool>())
+    {
+      return Node::null();
+    }
+  }
+  std::vector<Node> children1;
+  utils::getConcat(n[1], children1);
+  std::vector<Node> cc = children0;
+  std::vector<Node> nb;
+  std::vector<Node> ne;
+  if (!d_stringsEntail.stripConstantEndpoints(cc, children1, nb, ne, 1))
+  {
+    return Node::null();
+  }
+  // The stripped prefix starts with a prefix of the first component, which
+  // is the only part we strip here.
+  Assert(!nb.empty() && nb[0].isConst());
+  Node pre = nb[0];
+  size_t plen = Word::getLength(pre);
+  size_t len = Word::getLength(children0[0]);
+  Assert(plen > 0 && plen <= len);
+  std::vector<Node> rem(children0.begin() + 1, children0.end());
+  if (plen < len)
+  {
+    rem.insert(rem.begin(), Word::suffix(children0[0], len - plen));
+  }
+  if (rem.empty())
+  {
+    return Node::null();
+  }
+  // For example:
+  // str.indexof(str.++("AB", x, "C"), "C", 0) --->
+  // str.len("AB") + str.indexof(str.++(x, "C"), "C", 0)
+  NodeManager* nm = nodeManager();
+  TypeNode stype = n[0].getType();
+  return nm->mkNode(
+      Kind::ADD,
+      {nm->mkNode(Kind::STRING_LENGTH, pre),
+       nm->mkNode(
+           Kind::STRING_INDEXOF, utils::mkConcat(rem, stype), n[1], n[2])});
+}
+
+Node SequencesRewriter::rewriteViaMacroStrCtnConstSplit(const Node& n)
+{
+  if (n.getKind() != Kind::STRING_CONTAINS || !n[0].isConst() || n[1].isConst()
+      || Word::isEmpty(n[0]) || !d_stringsEntail.checkLengthOne(n[1]))
+  {
+    return Node::null();
+  }
+  // str.contains("ABCabc", t) --->
+  // t = "" v t = "A" v t = "B" v t = "C" v t = "a" v t = "b" v t = "c"
+  // if len(t) <= 1
+  const Node& t = n[1];
+  std::vector<Node> vec = Word::getChars(n[0]);
+  Node emp = Word::mkEmptyWord(t.getType());
+  NodeBuilder nb(nodeManager(), Kind::OR);
+  nb << emp.eqNode(t);
+  for (const Node& c : vec)
+  {
+    AssertEqual(c.getType(), t.getType());
+    nb << c.eqNode(t);
+  }
+  return nb;
+}
+
+Node SequencesRewriter::mkSuffixFrom(const Node& t, const Node& n)
+{
+  if (n.isConst() && n.getConst<Rational>().sgn() == 0)
+  {
+    return t;
+  }
+  NodeManager* nm = nodeManager();
+  return nm->mkNode(
+      Kind::STRING_SUBSTR, t, n, nm->mkNode(Kind::STRING_LENGTH, t));
+}
+
 Node SequencesRewriter::rewriteViaStrIndexofReEval(const Node& n)
 {
   if (n.getKind() == Kind::STRING_INDEXOF_RE && n[0].isConst() && n[2].isConst()
@@ -1905,6 +2115,12 @@ Node SequencesRewriter::rewriteViaOverlap(ProofRewriteRule id, const Node& n)
   {
     return Node::null();
   }
+  // The rules are about concatenations with the given number of components.
+  // Other terms may have the same number of children, e.g. str.replace or
+  // str.substr, but the rules do not hold for them.
+  auto isConcat = [](const Node& t, size_t nchild) {
+    return t.getKind() == Kind::STRING_CONCAT && t.getNumChildren() == nchild;
+  };
   // get the list of overlaps to check, based on the rule, which will be passed
   // to Word::hasOverlap below.
   std::vector<std::tuple<Node, Node, int>> overlap;
@@ -1913,7 +2129,7 @@ Node SequencesRewriter::rewriteViaOverlap(ProofRewriteRule id, const Node& n)
   {
     case ProofRewriteRule::STR_OVERLAP_SPLIT_CTN:
     {
-      if (k != Kind::STRING_CONTAINS || n[0].getNumChildren() != 3)
+      if (k != Kind::STRING_CONTAINS || !isConcat(n[0], 3))
       {
         return Node::null();
       }
@@ -1923,8 +2139,8 @@ Node SequencesRewriter::rewriteViaOverlap(ProofRewriteRule id, const Node& n)
     break;
     case ProofRewriteRule::STR_OVERLAP_ENDPOINTS_CTN:
     {
-      if (k != Kind::STRING_CONTAINS || n[0].getNumChildren() != 3
-          || n[1].getNumChildren() != 3)
+      if (k != Kind::STRING_CONTAINS || !isConcat(n[0], 3)
+          || !isConcat(n[1], 3))
       {
         return Node::null();
       }
@@ -1934,9 +2150,8 @@ Node SequencesRewriter::rewriteViaOverlap(ProofRewriteRule id, const Node& n)
     break;
     case ProofRewriteRule::STR_OVERLAP_ENDPOINTS_INDEXOF:
     {
-      if (k != Kind::STRING_INDEXOF || n[0].getNumChildren() != 2
-          || n[1].getNumChildren() != 2 || !n[2].isConst()
-          || n[2].getConst<Rational>().sgn() != 0)
+      if (k != Kind::STRING_INDEXOF || !isConcat(n[0], 2) || !isConcat(n[1], 2)
+          || !n[2].isConst() || n[2].getConst<Rational>().sgn() != 0)
       {
         return Node::null();
       }
@@ -1945,8 +2160,7 @@ Node SequencesRewriter::rewriteViaOverlap(ProofRewriteRule id, const Node& n)
     break;
     case ProofRewriteRule::STR_OVERLAP_ENDPOINTS_REPLACE:
     {
-      if (k != Kind::STRING_REPLACE || n[0].getNumChildren() != 3
-          || n[1].getNumChildren() != 3)
+      if (k != Kind::STRING_REPLACE || !isConcat(n[0], 3) || !isConcat(n[1], 3))
       {
         return Node::null();
       }
@@ -2152,12 +2366,7 @@ Node SequencesRewriter::rewriteMembership(TNode node)
     if (x.isConst())
     {
       size_t xlen = Word::getLength(x);
-      if (xlen == 0)
-      {
-        // e.g. (str.in.re "" (re.* (str.to.re x))) ----> true
-        return returnRewrite(node, d_true, Rewrite::RE_EMPTY_IN_STR_STAR);
-      }
-      else if (xlen == 1)
+      if (xlen == 1)
       {
         if (r[0].getKind() == Kind::STRING_TO_REGEXP)
         {
@@ -2854,20 +3063,11 @@ Node SequencesRewriter::rewriteContains(Node node)
       }
       else if (d_stringsEntail.checkLengthOne(t))
       {
-        std::vector<Node> vec = Word::getChars(node[0]);
-        Node emp = Word::mkEmptyWord(t.getType());
-        NodeBuilder nb(nodeManager(), Kind::OR);
-        nb << emp.eqNode(t);
-        for (const Node& c : vec)
-        {
-          AssertEqual(c.getType(), t.getType());
-          nb << c.eqNode(t);
-        }
-
         // str.contains("ABCabc", t) --->
         // t = "" v t = "A" v t = "B" v t = "C" v t = "a" v t = "b" v t = "c"
         // if len(t) <= 1
-        Node ret = nb;
+        Node ret = rewriteViaMacroStrCtnConstSplit(node);
+        Assert(!ret.isNull());
         return returnRewrite(node, ret, Rewrite::CTN_SPLIT);
       }
       else
@@ -2901,14 +3101,18 @@ Node SequencesRewriter::rewriteContains(Node node)
       {
         std::vector<Node> nc1;
         utils::getConcat(node[0], nc1);
-        NodeBuilder nb(nodeManager(), Kind::OR);
-        for (const Node& ncc : nc1)
-        {
-          nb << nm->mkNode(Kind::STRING_CONTAINS, ncc, node[1]);
-        }
-        Node ret = nb.constructNode();
-        // str.contains( x ++ y, "A" ) --->
-        //   str.contains( x, "A" ) OR str.contains( y, "A" )
+        Node first = nc1[0];
+        nc1.erase(nc1.begin());
+        Node rest = utils::mkConcat(nc1, node[0].getType());
+        Node ret =
+            nm->mkNode(Kind::OR,
+                       {nm->mkNode(Kind::STRING_CONTAINS, first, node[1]),
+                        nm->mkNode(Kind::STRING_CONTAINS, rest, node[1])});
+        // str.contains( x ++ y ++ ... ++ z, "A" ) --->
+        //   str.contains( x, "A" ) OR str.contains( y ++ ... ++ z, "A" )
+        // We split off one component at a time, where the remainder is
+        // rewritten further. This matches the RARE rule
+        // str-contains-split-char.
         // Remember the rewrite, we might find a better rule in following.
         maybeRew = ret;
         maybeRule = Rewrite::CTN_CONCAT_CHAR;
@@ -3222,12 +3426,7 @@ Node SequencesRewriter::rewriteIndexof(Node node)
     return returnRewrite(node, negone, Rewrite::IDOF_LEN);
   }
 
-  Node fstr = node[0];
-  if (!node[2].isConst() || node[2].getConst<Rational>().sgn() != 0)
-  {
-    fstr = nm->mkNode(Kind::STRING_SUBSTR, node[0], node[2], len0);
-  }
-
+  Node fstr = mkSuffixFrom(node[0], node[2]);
   Node cmp_conr = d_stringsEntail.checkContains(fstr, node[1]);
   Trace("strings-rewrite-debug") << "For " << node << ", check contains("
                                  << fstr << ", " << node[1] << ")" << std::endl;
@@ -3255,11 +3454,24 @@ Node SequencesRewriter::rewriteIndexof(Node node)
         }
 
         // Strip components from the beginning that are guaranteed not to match
+        if (children0[0].isConst())
+        {
+          // If the first component is a constant, we strip only (a prefix
+          // of) it, e.g.
+          // str.indexof(str.++("AB", x, "C"), "C", 0) --->
+          // str.len("AB") + str.indexof(str.++(x, "C"), "C", 0)
+          Node ret = rewriteViaMacroStrIndexofStripConstPrefix(node, false);
+          if (!ret.isNull())
+          {
+            return returnRewrite(node, ret, Rewrite::IDOF_STRIP_CNST_ENDPTS);
+          }
+        }
         if (d_stringsEntail.stripConstantEndpoints(
                 children0, children1, nb, ne, 1))
         {
-          // str.indexof(str.++("AB", x, "C"), "C", 0) --->
-          // 2 + str.indexof(str.++(x, "C"), "C", 0)
+          // str.indexof(str.++(str.from_int(n), "AB", x, "C"), "C", 0) --->
+          // str.len(str.++(str.from_int(n), "AB")) +
+          //   str.indexof(str.++(x, "C"), "C", 0)
           Node ret = nm->mkNode(
               Kind::ADD,
               {nm->mkNode(Kind::STRING_LENGTH, utils::mkConcat(nb, stype)),
@@ -3270,30 +3482,12 @@ Node SequencesRewriter::rewriteIndexof(Node node)
           return returnRewrite(node, ret, Rewrite::IDOF_STRIP_CNST_ENDPTS);
         }
       }
-      // To show that the first argument definitely contains the second, the
-      // index must be a valid index in the first argument. This ensures that
-      // (str.indexof t "" n) is not rewritten to something other than -1 when n
-      // is beyond the length of t. This is not required for the above rewrites,
-      // which only apply when n=0.
-      if (d_arithEntail.check(node[2]) && d_arithEntail.check(len0, node[2]))
+      // strip symbolic length, where note the containment was checked above
+      std::vector<Node> ch1, ch2;
+      Node ret = rewriteViaMacroStrIndexofStripSymLength(node, ch1, ch2, false);
+      if (!ret.isNull())
       {
-        // strip symbolic length
-        Node new_len = node[2];
-        std::vector<Node> nr;
-        if (d_stringsEntail.stripSymbolicLength(children0, nr, 1, new_len))
-        {
-          // For example:
-          // z>=0 and z>str.len( x1 ) and str.contains( x2, y )-->true
-          // implies
-          // str.indexof( str.++( x1, x2 ), y, z ) --->
-          // str.len( x1 ) + str.indexof( x2, y, z-str.len(x1) )
-          Node nn = utils::mkConcat(children0, stype);
-          Node ret = nm->mkNode(
-              Kind::ADD,
-              {nm->mkNode(Kind::SUB, node[2], new_len),
-               nm->mkNode(Kind::STRING_INDEXOF, nn, node[1], new_len)});
-          return returnRewrite(node, ret, Rewrite::IDOF_STRIP_SYM_LEN);
-        }
+        return returnRewrite(node, ret, Rewrite::IDOF_STRIP_SYM_LEN);
       }
     }
     else
@@ -3301,31 +3495,6 @@ Node SequencesRewriter::rewriteIndexof(Node node)
       // str.contains( x, y ) --> false  implies  str.indexof(x,y,z) --> -1
       Node negone = nm->mkConstInt(Rational(-1));
       return returnRewrite(node, negone, Rewrite::IDOF_NCTN);
-    }
-  }
-  else
-  {
-    Node new_len = node[2];
-    std::vector<Node> nr;
-    if (d_stringsEntail.stripSymbolicLength(children0, nr, 1, new_len))
-    {
-      // Normalize the string before the start index.
-      //
-      // For example:
-      // str.indexof(str.++("ABCD", x), y, 3) --->
-      // str.indexof(str.++("AAAD", x), y, 3)
-      Node nodeNr = utils::mkConcat(nr, stype);
-      Node normNr = lengthPreserveRewrite(nodeNr);
-      if (normNr != nodeNr)
-      {
-        std::vector<Node> normNrChildren;
-        utils::getConcat(normNr, normNrChildren);
-        std::vector<Node> children(normNrChildren);
-        children.insert(children.end(), children0.begin(), children0.end());
-        Node nn = utils::mkConcat(children, stype);
-        Node res = nm->mkNode(Kind::STRING_INDEXOF, nn, node[1], node[2]);
-        return returnRewrite(node, res, Rewrite::IDOF_NORM_PREFIX);
-      }
     }
   }
 
@@ -3558,11 +3727,15 @@ Node SequencesRewriter::rewriteReplace(Node node)
     // Check len(t) + j > len(x) + 1
     if (d_arithEntail.check(maxLen1, len0_1, true))
     {
+      // if there are no other components, we omit the length of the empty
+      // string
+      Node newLen =
+          children1.empty()
+              ? len0_1
+              : nm->mkNode(
+                    Kind::ADD, len0, one, nm->mkNode(Kind::NEG, partLen1));
       children1.push_back(nm->mkNode(
-          Kind::STRING_SUBSTR,
-          lastChild1[0],
-          lastChild1[1],
-          nm->mkNode(Kind::ADD, len0, one, nm->mkNode(Kind::NEG, partLen1))));
+          Kind::STRING_SUBSTR, lastChild1[0], lastChild1[1], newLen));
       Node res = nm->mkNode(Kind::STRING_REPLACE,
                             node[0],
                             utils::mkConcat(children1, stype),
@@ -4076,6 +4249,16 @@ Node SequencesRewriter::rewritePrefixSuffix(Node n)
     return returnRewrite(n, retNode, Rewrite::SUF_PREFIX_TO_EQS);
   }
 
+  // (str.prefixof "A" (str.replace_all x "A" "c")) ---> false, and similarly
+  // for str.suffixof, if "A" has length one and "c" does not contain "A"
+  if (n[1].getKind() == Kind::STRING_REPLACE_ALL && n[1][1] == n[0]
+      && n[0].isConst() && Word::getLength(n[0]) == 1 && n[1][2].isConst()
+      && Word::find(n[1][2], n[0]) == std::string::npos)
+  {
+    Node ret = nodeManager()->mkConst(false);
+    return returnRewrite(n, ret, Rewrite::SUF_PREFIX_REPL_ALL);
+  }
+
   Node val;
   if (isPrefix)
   {
@@ -4091,6 +4274,44 @@ Node SequencesRewriter::rewritePrefixSuffix(Node n)
       n[0].eqNode(nodeManager()->mkNode(Kind::STRING_SUBSTR, n[1], val, lens));
 
   return returnRewrite(n, retNode, Rewrite::SUF_PREFIX_ELIM);
+}
+
+Node SequencesRewriter::rewriteIndexofNormPrefix(const Node& node)
+{
+  Assert(node.getKind() == Kind::STRING_INDEXOF);
+  NodeManager* nm = nodeManager();
+  TypeNode stype = node[0].getType();
+  Node fstr = mkSuffixFrom(node[0], node[2]);
+  // only applies if we cannot determine whether the substring starting at
+  // the start index contains the second argument
+  if (!d_stringsEntail.checkContains(fstr, node[1]).isNull())
+  {
+    return node;
+  }
+  std::vector<Node> children0;
+  utils::getConcat(node[0], children0);
+  Node new_len = node[2];
+  std::vector<Node> nr;
+  if (d_stringsEntail.stripSymbolicLength(children0, nr, 1, new_len))
+  {
+    // Normalize the string before the start index.
+    //
+    // For example:
+    // str.indexof(str.++("ABCD", x), y, 3) --->
+    // str.indexof(str.++("AAAD", x), y, 3)
+    Node nodeNr = utils::mkConcat(nr, stype);
+    Node normNr = lengthPreserveRewrite(nodeNr);
+    if (normNr != nodeNr)
+    {
+      std::vector<Node> normNrChildren;
+      utils::getConcat(normNr, normNrChildren);
+      std::vector<Node> children(normNrChildren);
+      children.insert(children.end(), children0.begin(), children0.end());
+      Node nn = utils::mkConcat(children, stype);
+      return nm->mkNode(Kind::STRING_INDEXOF, nn, node[1], node[2]);
+    }
+  }
+  return node;
 }
 
 Node SequencesRewriter::lengthPreserveRewrite(Node n)

@@ -142,6 +142,18 @@ class CVC5_EXPORT Cmd
    */
   static void resetSolver(cvc5::Solver* solver);
 
+ public:
+  /**
+   * Make the string constant for s, which may contain any unicode character.
+   * In contrast to TermManager::mkString, this includes characters that are
+   * not in the alphabet of SMT-LIB. The caller is responsible for ensuring that
+   * the characters are permitted by the option --strings-alpha-card.
+   * This relies on Cmd being a friend of cvc5::Term.
+   */
+  static cvc5::Term mkStringTerm(cvc5::TermManager& tm,
+                                 const std::u32string& s);
+
+ protected:
   // These methods rely on Command being a friend of classes in the API.
   // Subclasses of command should use these methods for conversions,
   // which is currently necessary for e.g. printing commands.
@@ -289,36 +301,6 @@ class CVC5_EXPORT DeclarePoolCommand : public DeclarationDefinitionCommand
   std::string getCommandName() const override;
   void toStream(std::ostream& out) const override;
 }; /* class DeclarePoolCommand */
-
-class CVC5_EXPORT DeclareOracleFunCommand : public Cmd
-{
- public:
-  DeclareOracleFunCommand(const std::string& id,
-                          const std::vector<Sort>& argSorts,
-                          Sort sort);
-  DeclareOracleFunCommand(const std::string& id,
-                          const std::vector<Sort>& argSorts,
-                          Sort sort,
-                          const std::string& binName);
-  const std::string& getIdentifier() const;
-  std::vector<Sort> getArgSorts() const;
-  Sort getSort() const;
-  const std::string& getBinaryName() const;
-
-  void invoke(Solver* solver, parser::SymManager* sm) override;
-  std::string getCommandName() const override;
-  void toStream(std::ostream& out) const override;
-
- protected:
-  /** The identifier */
-  std::string d_id;
-  /** Argument sorts */
-  std::vector<Sort> d_argSorts;
-  /** The return sort */
-  Sort d_sort;
-  /** The binary name, or "" if none is provided */
-  std::string d_binName;
-};
 
 class CVC5_EXPORT DeclareSortCommand : public DeclarationDefinitionCommand
 {
@@ -486,8 +468,6 @@ class CVC5_EXPORT DeclareSygusVarCommand : public DeclarationDefinitionCommand
 {
  public:
   DeclareSygusVarCommand(const std::string& id, cvc5::Sort sort);
-  /** returns the declared variable */
-  cvc5::Term getVar() const;
   /** returns the declared variable's sort */
   cvc5::Sort getSort() const;
   /** invokes this command
@@ -1036,8 +1016,6 @@ class CVC5_EXPORT GetUnsatCoreLemmasCommand : public Cmd
   void toStream(std::ostream& out) const override;
 
  protected:
-  /** The solver we were invoked with */
-  cvc5::Solver* d_solver;
   /** the result of the unsat core call */
   std::vector<cvc5::Term> d_result;
 }; /* class GetUnsatCoreLemmasCommand */

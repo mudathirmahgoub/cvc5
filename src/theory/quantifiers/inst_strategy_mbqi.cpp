@@ -19,9 +19,11 @@
 #include "options/arrays_options.h"
 #include "printer/smt2/smt2_printer.h"
 #include "smt/set_defaults.h"
+#include "theory/arith/arith_utilities.h"
 #include "theory/quantifiers/first_order_model.h"
 #include "theory/quantifiers/instantiate.h"
 #include "theory/quantifiers/mbqi_enum.h"
+#include "theory/quantifiers/preprocess_elim_witness_converter.h"
 #include "theory/quantifiers/quantifiers_rewriter.h"
 #include "theory/quantifiers/skolemize.h"
 #include "theory/quantifiers/term_util.h"
@@ -34,6 +36,65 @@ using namespace cvc5::internal::kind;
 namespace cvc5::internal {
 namespace theory {
 namespace quantifiers {
+
+namespace {
+
+/**
+ * Replaces real algebraic numbers by skolems. This is done by converting them
+ * to witness terms, which are eliminated by the base class.
+ */
+class ElimRanNodeConverter : public PreprocessElimWitnessNodeConverter
+{
+ public:
+  ElimRanNodeConverter(Env& env, Valuation& val)
+      : PreprocessElimWitnessNodeConverter(env, val)
+  {
+  }
+  Node postConvert(Node n) override
+  {
+    if (n.getKind() == Kind::REAL_ALGEBRAIC_NUMBER)
+    {
+      n = arith::mkWitnessForRealAlgebraicNumber(n);
+    }
+    return PreprocessElimWitnessNodeConverter::postConvert(n);
+  }
+};
+
+/**
+ * Replaces real algebraic numbers by their purification skolems, and collects
+ * the constraints that define these skolems. In contrast to the above class,
+ * the constraints are quantifier-free, since it is used for subsolver queries,
+ * where it is not necessary to justify that the skolems exist.
+ */
+class PurifyRanNodeConverter : public NodeConverter
+{
+ public:
+  PurifyRanNodeConverter(NodeManager* nm) : NodeConverter(nm) {}
+  Node postConvert(Node n) override
+  {
+    if (n.getKind() != Kind::REAL_ALGEBRAIC_NUMBER)
+    {
+      return n;
+    }
+    Node w = arith::mkWitnessForRealAlgebraicNumber(n);
+    if (w.getKind() != Kind::WITNESS)
+    {
+      // the number is rational, w is its value
+      return w;
+    }
+    Node k = d_nm->getSkolemManager()->mkPurifySkolem(n);
+    d_constraints.push_back(w[1].substitute(TNode(w[0][0]), TNode(k)));
+    return k;
+  }
+  /** Get the constraints for the skolems introduced by this class */
+  const std::vector<Node>& getConstraints() const { return d_constraints; }
+
+ private:
+  /** The constraints */
+  std::vector<Node> d_constraints;
+};
+
+}  // namespace
 
 InstStrategyMbqi::InstStrategyMbqi(Env& env,
                                    QuantifiersState& qs,
@@ -53,6 +114,10 @@ InstStrategyMbqi::InstStrategyMbqi(Env& env,
   // may appear in certain models e.g. strings of excessive length
   d_nonClosedKinds.insert(Kind::WITNESS);
 
+  if (d_env.isTheoryProofProducing())
+  {
+    d_vwpg.reset(new ValidWitnessProofGenerator(env));
+  }
   if (options().quantifiers.mbqiEnum)
   {
     d_msenum.reset(new MbqiEnum(env, *this));
@@ -227,6 +292,10 @@ void InstStrategyMbqi::process(Node q)
       continue;
     }
     processedUsort.insert(tn);
+    // The sort may occur only in the quantifier. Give it a non-empty
+    // domain even if evaluating the body did not encounter any values of
+    // this sort. This also lets us map the subsolver's value back to a term.
+    fm->initializeRepresentativesForType(tn);
     const std::vector<Node>* treps = rs->getTypeRepsOrNull(tn);
     if (treps != nullptr)
     {
@@ -285,7 +354,7 @@ void InstStrategyMbqi::process(Node q)
 
   // make the query
   Node query = nm->mkAnd(constraints);
-  query = extendedRewrite(query);
+  query = purifyRealAlgebraicNumbers(extendedRewrite(query));
 
   std::unique_ptr<SolverEngine> mbqiChecker;
   SubsolverSetupInfo ssi(d_env, d_subOptions);
@@ -410,12 +479,6 @@ bool InstStrategyMbqi::tryInstantiation(
       Trace("mbqi") << "warning: failed to get term from value " << ov
                     << ", use arbitrary term in query" << std::endl;
       mvt = NodeManager::mkGroundTerm(ov.getType());
-      if (expr::hasSubtermKinds(d_nonClosedKinds, mvt))
-      {
-        Trace("mbqi") << "...failed to construct arbitrary term " << mvt
-                      << std::endl;
-        return false;
-      }
     }
     AssertEqual(v.getType(), mvt.getType());
     fvToInst.add(v, mvt);
@@ -425,6 +488,26 @@ bool InstStrategyMbqi::tryInstantiation(
   for (Node& v : terms)
   {
     v = fvToInst.apply(v);
+    // an arbitrary term used above may contain non-closed kinds, e.g. a
+    // constant array when arraysExp is disabled. This matters only if the
+    // variable it stands for occurs in the instantiation.
+    if (expr::hasSubtermKinds(d_nonClosedKinds, v))
+    {
+      Trace("mbqi") << "...failed to construct term " << v << std::endl;
+      return false;
+    }
+  }
+
+  // Real algebraic numbers cannot appear in instantiations. Similar to witness
+  // terms in CEGQI, we replace them by skolems, whose existence is stated in a
+  // separate lemma below.
+  ElimRanNodeConverter erc(d_env, d_qstate.getValuation());
+  for (Node& v : terms)
+  {
+    if (expr::hasSubtermKind(Kind::REAL_ALGEBRAIC_NUMBER, v))
+    {
+      v = erc.convert(v);
+    }
   }
 
   // try to add instantiation
@@ -434,6 +517,13 @@ bool InstStrategyMbqi::tryInstantiation(
     // AlwaysAssert(false);
     Trace("mbqi") << "...failed to add instantiation" << std::endl;
     return false;
+  }
+  for (const Node& ax : erc.getAxioms())
+  {
+    d_qim.addPendingLemma(ax,
+                          InferenceId::QUANTIFIERS_MBQI_WITNESS,
+                          LemmaProperty::NONE,
+                          d_vwpg.get());
   }
   Trace("mbqi") << "...success, instantiated" << std::endl;
   return true;
@@ -637,7 +727,6 @@ Node InstStrategyMbqi::convertFromModel(
       {
         cconv = uf::FunctionConst::toLambda(cur);
       }
-      // TODO (wishue #143): could convert RAN to witness term here
       if (!cconv.isNull())
       {
         Node cconvRet = convertFromModel(cconv, cmap, mvToFreshVar);
@@ -697,10 +786,24 @@ Node InstStrategyMbqi::mkMbqiSkolem(const Node& t)
       InternalSkolemId::MBQI_INPUT, t.getType(), {t});
 }
 
+Node InstStrategyMbqi::purifyRealAlgebraicNumbers(const Node& query)
+{
+  if (!expr::hasSubtermKind(Kind::REAL_ALGEBRAIC_NUMBER, query))
+  {
+    return query;
+  }
+  NodeManager* nm = nodeManager();
+  PurifyRanNodeConverter prc(nm);
+  std::vector<Node> conj{prc.convert(query)};
+  const std::vector<Node>& cs = prc.getConstraints();
+  conj.insert(conj.end(), cs.begin(), cs.end());
+  return nm->mkAnd(conj);
+}
+
 Result InstStrategyMbqi::checkWithSubsolverSimple(
     Node query, const SubsolverSetupInfo& info)
 {
-  query = extendedRewrite(query);
+  query = purifyRealAlgebraicNumbers(extendedRewrite(query));
   if (!options().quantifiers.mbqiNestedCheck
       && expr::hasSubtermKind(Kind::FORALL, query))
   {

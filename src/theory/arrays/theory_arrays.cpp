@@ -77,9 +77,6 @@ TheoryArrays::TheoryArrays(Env& env,
       d_rewriter(env.getNodeManager(), env.getRewriter()),
       d_state(env, valuation),
       d_im(env, *this, d_state),
-      d_literalsToPropagate(context()),
-      d_literalsToPropagateIndex(context(), 0),
-      d_isPreRegistered(context()),
       d_mayEqualEqualityEngine(env, context(), name + "mayEqual", true),
       d_notify(*this),
       d_checker(nodeManager()),
@@ -89,7 +86,6 @@ TheoryArrays::TheoryArrays(Env& env,
       d_RowQueue(context()),
       d_RowAlreadyAdded(userContext()),
       d_sharedArrays(context()),
-      d_sharedOther(context()),
       d_sharedTerms(context(), false),
       d_reads(context()),
       d_constReadsList(context()),
@@ -97,8 +93,6 @@ TheoryArrays::TheoryArrays(Env& env,
       d_contextPopper(context(), d_constReadsContext),
       d_decisionRequests(context()),
       d_permRef(context()),
-      d_modelConstraints(context()),
-      d_lemmasSaved(context()),
       d_defValues(context()),
       d_readTableContext(new context::Context()),
       d_arrayMerges(context()),
@@ -320,20 +314,13 @@ TrustNode TheoryArrays::ppRewrite(TNode term,
   Kind k = term.getKind();
   if (!options().arrays.arraysExp)
   {
-    if (k == Kind::EQ_RANGE || k == Kind::STORE_ALL)
+    if (k == Kind::STORE_ALL)
     {
       std::stringstream ss;
       ss << "Term of kind `" << k
          << "` not supported in default mode, try `--arrays-exp`.";
       throw LogicException(ss.str());
     }
-  }
-  // see if we need to expand definitions
-  Node texp = d_rewriter.expandDefinition(term);
-  if (!texp.isNull())
-  {
-    // do not track proofs here
-    return TrustNode::mkTrustRewrite(term, texp, nullptr);
   }
   if (!d_preprocess)
   {
@@ -342,18 +329,16 @@ TrustNode TheoryArrays::ppRewrite(TNode term,
   d_ppEqualityEngine.addTerm(term);
   NodeManager* nm = nodeManager();
   Node ret;
+  // Note that we do not simplify select(store(a,i,v),j) to select(a,j) based
+  // on top-level disequalities i != j. This method is also applied to lemmas,
+  // and doing so would preprocess the read-over-write lemma
+  //   i = j OR select(store(a,i,v),j) = select(a,j)
+  // to true, whereas this solver relies on that lemma to constrain the term
+  // select(store(a,i,v),j), which it may have introduced internally. This
+  // leads to incorrect "sat" answers (see issue #13215). The cases where i
+  // and j are disequal by rewriting are already handled by the rewriter.
   switch (k)
   {
-    case Kind::SELECT:
-    {
-      // select(store(a,i,v),j) = select(a,j)
-      //    IF i != j
-      if (term[0].getKind() == Kind::STORE && ppDisequal(term[0][1], term[1]))
-      {
-        ret = nm->mkNode(Kind::SELECT, term[0][0], term[1]);
-      }
-      break;
-    }
     case Kind::STORE:
     {
       // store(store(a,i,v),j,w) = store(store(a,j,w),i,v)
@@ -749,9 +734,6 @@ void TheoryArrays::preRegisterTermInternal(TNode node)
   {
     // Notice that array terms may be added to its equality engine before
     // being preregistered in the central equality engine architecture.
-    // Prior to this, an assertion in this case was:
-    // Assert(nk != Kind::SELECT
-    //         || d_isPreRegistered.find(node) != d_isPreRegistered.end());
     return;
   }
   d_equalityEngine->addTerm(node);
@@ -765,8 +747,6 @@ void TheoryArrays::preRegisterTermInternal(TNode node)
 
       // The may equal needs the store
       d_mayEqualEqualityEngine.addTerm(store);
-
-      Assert((d_isPreRegistered.insert(node), true));
 
       Assert(d_equalityEngine->getRepresentative(store) == store);
       d_infoMap.addIndex(store, node[1]);
@@ -843,7 +823,6 @@ void TheoryArrays::preRegisterTermInternal(TNode node)
 
       d_infoMap.addStore(node, node);
       d_infoMap.addInStore(a, node);
-      d_infoMap.setModelRep(node, node);
 
       // Add-Store for Weak Equivalence
       if (options().arrays.arraysWeakEquivalence)
@@ -919,9 +898,6 @@ void TheoryArrays::notifySharedTerm(TNode t)
   }
   else
   {
-#ifdef CVC5_ASSERTIONS
-    d_sharedOther.insert(t);
-#endif
     d_sharedTerms = true;
   }
 }
@@ -1518,7 +1494,6 @@ void TheoryArrays::notifyFact(TNode atom, bool pol, TNode fact, bool isInternal)
     {
       Trace("pf::array") << "Check: Kind::NOT: array theory NOT making a skolem"
                          << std::endl;
-      d_modelConstraints.push_back(fact);
     }
   }
 }

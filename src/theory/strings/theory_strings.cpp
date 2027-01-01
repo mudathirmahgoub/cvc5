@@ -29,6 +29,7 @@
 #include "theory/strings/word.h"
 #include "theory/theory_model.h"
 #include "theory/valuation.h"
+#include "util/rational.h"
 
 using namespace std;
 using namespace cvc5::context;
@@ -101,11 +102,7 @@ TheoryStrings::TheoryStrings(Env& env, OutputChannel& out, Valuation valuation)
 {
   d_termReg.finishInit(&d_im);
 
-  d_zero = nodeManager()->mkConstInt(Rational(0));
   d_one = nodeManager()->mkConstInt(Rational(1));
-  d_neg_one = nodeManager()->mkConstInt(Rational(-1));
-  d_true = nodeManager()->mkConst(true);
-  d_false = nodeManager()->mkConst(false);
 
   // set up the extended function callback
   d_extTheoryCb.d_esolver = &d_esolver;
@@ -308,7 +305,9 @@ bool TheoryStrings::collectModelInfoType(
   }
   toProcess.erase(tn);
 
-  SEnumLenSet sels;
+  // the enumerators for model values must respect the alphabet
+  TypeEnumeratorProperties tep(false, d_termReg.getAlphabetCardinality());
+  SEnumLenSet sels(&tep);
   ModelCons* mc = d_state.getModelConstructor();
   // get partition of strings of equal lengths for the representatives of the
   // current type
@@ -729,6 +728,13 @@ bool TheoryStrings::collectModelInfoType(
               << "TheoryStrings::collectModelInfoType: Inconsistent equality"
               << std::endl;
           return false;
+        }
+        else if (!c.isConst())
+        {
+          // the value is a (non-constant) skeleton, e.g. (seq.unit x) or a
+          // concatenation of seq.unit terms, ensure this is marked as the
+          // skeleton for constructing values in this class.
+          m->assertSkeleton(c);
         }
       }
     }
@@ -1261,6 +1267,37 @@ TrustNode TheoryStrings::ppStaticRewrite(TNode atom)
       return TrustNode::mkTrustRewrite(atom, ret, d_psrewPg.get());
     }
   }
+  else if (ak == Kind::STRING_CONTAINS)
+  {
+    // (str.contains (str.replace_all x y z) y) --->
+    //   (and (str.contains x y) (str.contains z y))
+    // if (str.len y) = 1.
+    // This is not done in the rewriter. The reduction of str.replace_all relies
+    // on finding y in x. If x is equal to (str.replace_all x y z), then the
+    // rewriter would show that x does not contain y based on that equality,
+    // which is a circular argument that leads to wrong models.
+    Node y = atom[1];
+    if (atom[0].getKind() == Kind::STRING_REPLACE_ALL && atom[0][1] == y
+        && (y.getKind() == Kind::SEQ_UNIT
+            || (y.isConst() && Word::getLength(y) == 1)))
+    {
+      NodeManager* nm = nodeManager();
+      Node ret = nm->mkNode(Kind::AND,
+                            {nm->mkNode(Kind::STRING_CONTAINS, atom[0][0], y),
+                             nm->mkNode(Kind::STRING_CONTAINS, atom[0][2], y)});
+      return TrustNode::mkTrustRewrite(atom, ret, d_psrewPg.get());
+    }
+  }
+  else if (ak == Kind::STRING_LEQ && atom[1] < atom[0])
+  {
+    // (str.<= s t) ---> (or (= s t) (not (str.<= t s)))
+    // The order is total. We use a canonical order of the arguments, so that
+    // (str.<= s t) and (str.<= t s) are based on the same atom.
+    NodeManager* nm = nodeManager();
+    Node leq = nm->mkNode(Kind::STRING_LEQ, atom[1], atom[0]);
+    Node ret = nm->mkNode(Kind::OR, {atom[0].eqNode(atom[1]), leq.notNode()});
+    return TrustNode::mkTrustRewrite(atom, ret, d_psrewPg.get());
+  }
   return TrustNode::null();
 }
 
@@ -1299,9 +1336,6 @@ void TheoryStrings::runInferStep(InferStep s, Theory::Effort e, int effort)
     case InferStep::CHECK_SEQUENCES_ARRAY: d_asolver.checkArray(); break;
     case InferStep::CHECK_SEQUENCES_ARRAY_EAGER:
       d_asolver.checkArrayEager();
-      break;
-    case InferStep::CHECK_REGISTER_TERMS_NF:
-      d_csolver.checkRegisterTermsNormalForms();
       break;
     case InferStep::CHECK_EXTF_REDUCTION_EAGER:
       d_esolver.checkExtfReductionsEager();

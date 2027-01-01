@@ -216,7 +216,8 @@ Node BagReduction::reduceProjectOperator(Node n)
   ProjectOp projectOp = n.getOperator().getConst<ProjectOp>();
   Node op = nm->mkConst(Kind::TUPLE_PROJECT_OP, projectOp);
   // (bag.map (lambda ((t T)) ((_ tuple.project 0 2) t)) A), over the one row
-  // variable of T, as the rewriter's PROJECT_TO_MAP builds it
+  // variable of T, as the rewriter's PROJECT_TO_MAP builds it. It is determined
+  // by n, so ProofRewriteRule::BAGS_TABLE_PROJECT_ELIM can check the reduction
   BoundVarManager* bvm = nm->getBoundVarManager();
   Node key = nm->mkConst(EmptyBag(nm->mkBagType(elementType)));
   Node t = bvm->mkBoundVar(BoundVarId::BAGS_ROW, key, "t", elementType);

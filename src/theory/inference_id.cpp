@@ -255,6 +255,8 @@ const char* toString(InferenceId i)
       return "QUANTIFIERS_INST_E_MATCHING_VAR_GEN";
     case InferenceId::QUANTIFIERS_INST_E_MATCHING_RELATIONAL:
       return "QUANTIFIERS_INST_E_MATCHING_RELATIONAL";
+    case InferenceId::QUANTIFIERS_INST_EAGER_E_MATCHING:
+      return "QUANTIFIERS_INST_EAGER_E_MATCHING";
     case InferenceId::QUANTIFIERS_INST_CBQI_CONFLICT:
       return "QUANTIFIERS_INST_CBQI_CONFLICT";
     case InferenceId::QUANTIFIERS_INST_CBQI_PROP:
@@ -294,6 +296,8 @@ const char* toString(InferenceId i)
       return "QUANTIFIERS_CEGQI_VTS_LB_INF";
     case InferenceId::QUANTIFIERS_MBQI_ENUM_CHOICE:
       return "QUANTIFIERS_MBQI_ENUM_CHOICE";
+    case InferenceId::QUANTIFIERS_MBQI_WITNESS:
+      return "QUANTIFIERS_MBQI_WITNESS";
     case InferenceId::QUANTIFIERS_ORACLE_INTERFACE:
       return "QUANTIFIERS_ORACLE_INTERFACE";
     case InferenceId::QUANTIFIERS_ORACLE_PURIFY_SUBS:

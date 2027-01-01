@@ -171,6 +171,13 @@ void Cmd::resetSolver(cvc5::Solver* solver)
   solver->resetInternal();
 }
 
+cvc5::Term Cmd::mkStringTerm(cvc5::TermManager& tm, const std::u32string& s)
+{
+  // get the internal node manager via an arbitrary term of tm
+  cvc5::Term t = tm.mkTrue();
+  return cvc5::Term(t.d_nm, t.d_nm->mkConstString(s));
+}
+
 internal::Node Cmd::termToNode(const cvc5::Term& term)
 {
   return term.getNode();
@@ -1027,69 +1034,6 @@ void DeclarePoolCommand::toStream(std::ostream& out) const
 {
   internal::Printer::getPrinter(out)->toStreamCmdDeclarePool(
       out, d_symbol, sortToTypeNode(d_sort), termVectorToNodes(d_initValue));
-}
-
-/* -------------------------------------------------------------------------- */
-/* class DeclareOracleFunCommand */
-/* -------------------------------------------------------------------------- */
-
-DeclareOracleFunCommand::DeclareOracleFunCommand(
-    const std::string& id, const std::vector<Sort>& argSorts, Sort sort)
-    : d_id(id), d_argSorts(argSorts), d_sort(sort), d_binName("")
-{
-}
-DeclareOracleFunCommand::DeclareOracleFunCommand(
-    const std::string& id,
-    const std::vector<Sort>& argSorts,
-    Sort sort,
-    const std::string& binName)
-    : d_id(id), d_argSorts(argSorts), d_sort(sort), d_binName(binName)
-{
-}
-
-const std::string& DeclareOracleFunCommand::getIdentifier() const
-{
-  return d_id;
-}
-
-Sort DeclareOracleFunCommand::getSort() const { return d_sort; }
-
-const std::string& DeclareOracleFunCommand::getBinaryName() const
-{
-  return d_binName;
-}
-
-void DeclareOracleFunCommand::invoke(CVC5_UNUSED Solver* solver,
-                                     CVC5_UNUSED SymManager* sm)
-{
-  std::vector<Sort> args;
-  Sort ret;
-  if (d_sort.isFunction())
-  {
-    args = d_sort.getFunctionDomainSorts();
-    ret = d_sort.getFunctionCodomainSort();
-  }
-  else
-  {
-    ret = d_sort;
-  }
-  // will call solver declare oracle function when available in API
-  d_commandStatus = CommandSuccess::instance();
-}
-
-std::string DeclareOracleFunCommand::getCommandName() const
-{
-  return "declare-oracle-fun";
-}
-
-void DeclareOracleFunCommand::toStream(std::ostream& out) const
-{
-  internal::Printer::getPrinter(out)->toStreamCmdDeclareOracleFun(
-      out,
-      d_id,
-      sortVectorToTypeNodes(d_argSorts),
-      sortToTypeNode(d_sort),
-      d_binName);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2233,13 +2177,12 @@ void GetUnsatCoreCommand::toStream(std::ostream& out) const
 /* class GetUnsatCoreLemmasCommand                                            */
 /* -------------------------------------------------------------------------- */
 
-GetUnsatCoreLemmasCommand::GetUnsatCoreLemmasCommand() : d_solver(nullptr) {}
+GetUnsatCoreLemmasCommand::GetUnsatCoreLemmasCommand() = default;
 void GetUnsatCoreLemmasCommand::invoke(cvc5::Solver* solver,
                                        CVC5_UNUSED SymManager* sm)
 {
   try
   {
-    d_solver = solver;
     d_result = solver->getUnsatCoreLemmas();
 
     d_commandStatus = CommandSuccess::instance();

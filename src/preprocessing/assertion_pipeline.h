@@ -194,8 +194,6 @@ class AssertionPipeline : protected EnvObj
  private:
   /** Set that we are in conflict */
   void markConflict();
-  /** Boolean constants */
-  Node d_true;
   Node d_false;
   /** The list of current assertions */
   std::vector<Node> d_nodes;

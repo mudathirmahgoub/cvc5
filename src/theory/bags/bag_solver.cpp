@@ -57,6 +57,10 @@ void BagSolver::checkBasicOperations()
   // state.
   for (const Node& bag : d_state.getBags())
   {
+    if (!isRepresentative(bag))
+    {
+      continue;
+    }
     // iterate through all bags terms in each equivalent class
     eq::EqClassIterator it =
         eq::EqClassIterator(bag, d_state.getEqualityEngine());
@@ -98,6 +102,10 @@ void BagSolver::checkQuantifiedOperations()
 {
   for (const Node& bag : d_state.getBags())
   {
+    if (!isRepresentative(bag))
+    {
+      continue;
+    }
     // iterate through all bags terms in each equivalent class
     eq::EqClassIterator it =
         eq::EqClassIterator(bag, d_state.getEqualityEngine());
@@ -122,6 +130,11 @@ void BagSolver::checkQuantifiedOperations()
       checkNonNegativeCountTerms(n, d_state.getRepresentative(e));
     }
   }
+}
+
+bool BagSolver::isRepresentative(const Node& bag) const
+{
+  return d_state.getRepresentative(bag) == bag;
 }
 
 set<Node> BagSolver::getElementsForBinaryOperator(const Node& n)
@@ -199,6 +212,10 @@ bool BagSolver::checkBagMake()
   bool sentLemma = false;
   for (const Node& bag : d_state.getBags())
   {
+    if (!isRepresentative(bag))
+    {
+      continue;
+    }
     TypeNode bagType = bag.getType();
     NodeManager* nm = nodeManager();
     Node empty = nm->mkConst(EmptyBag(bagType));

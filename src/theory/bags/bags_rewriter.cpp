@@ -192,6 +192,18 @@ BagsRewriter::BagsRewriter(NodeManager* nm,
 {
   d_zero = d_nm->mkConstInt(Rational(0));
   d_one = d_nm->mkConstInt(Rational(1));
+  registerProofRewriteRule(ProofRewriteRule::BAGS_TABLE_PROJECT_ELIM,
+                           TheoryRewriteCtx::PRE_DSL);
+}
+
+Node BagsRewriter::rewriteViaRule(ProofRewriteRule id, const Node& n)
+{
+  if (id == ProofRewriteRule::BAGS_TABLE_PROJECT_ELIM
+      && n.getKind() == Kind::TABLE_PROJECT)
+  {
+    return BagReduction::reduceProjectOperator(n);
+  }
+  return Node::null();
 }
 
 // The rewrite of a node n after its children are rewritten. The cases, in

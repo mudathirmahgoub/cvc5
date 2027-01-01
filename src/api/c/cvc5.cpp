@@ -1743,6 +1743,16 @@ bool cvc5_dt_is_well_founded(Cvc5Datatype dt)
   return res;
 }
 
+bool cvc5_dt_has_nested_recursion(Cvc5Datatype dt)
+{
+  bool res = false;
+  CVC5_CAPI_TRY_CATCH_BEGIN;
+  CVC5_CAPI_CHECK_DT(dt);
+  res = dt->d_dt.hasNestedRecursion();
+  CVC5_CAPI_TRY_CATCH_END;
+  return res;
+}
+
 const char* cvc5_dt_to_string(Cvc5Datatype dt)
 {
   static thread_local std::string str;
@@ -2095,16 +2105,6 @@ bool cvc5_term_is_string_value(Cvc5Term term)
   res = term->d_term.isStringValue();
   CVC5_CAPI_TRY_CATCH_END;
   return res;
-}
-
-const wchar_t* cvc5_term_get_string_value(Cvc5Term term)
-{
-  static thread_local std::wstring res;
-  CVC5_CAPI_TRY_CATCH_BEGIN;
-  CVC5_CAPI_CHECK_TERM(term);
-  res = term->d_term.getStringValue();
-  CVC5_CAPI_TRY_CATCH_END;
-  return res.c_str();
 }
 
 const char32_t* cvc5_term_get_u32string_value(Cvc5Term term)
@@ -3546,17 +3546,6 @@ Cvc5Term cvc5_mk_string(Cvc5TermManager* tm, const char* s, bool use_esc_seq)
   CVC5_CAPI_CHECK_NOT_NULL(tm);
   CVC5_CAPI_CHECK_NOT_NULL(s);
   res = tm->export_term(tm->d_tm.mkString(s, use_esc_seq));
-  CVC5_CAPI_TRY_CATCH_END;
-  return res;
-}
-
-Cvc5Term cvc5_mk_string_from_wchar(Cvc5TermManager* tm, const wchar_t* s)
-{
-  Cvc5Term res = nullptr;
-  CVC5_CAPI_TRY_CATCH_BEGIN;
-  CVC5_CAPI_CHECK_NOT_NULL(tm);
-  CVC5_CAPI_CHECK_NOT_NULL(s);
-  res = tm->export_term(tm->d_tm.mkString(s));
   CVC5_CAPI_TRY_CATCH_END;
   return res;
 }

@@ -62,7 +62,11 @@ TheoryDatatypes::TheoryDatatypes(Env& env,
       d_im(env, *this, d_state),
       d_notify(d_im, *this),
       d_checker(nodeManager()),
-      d_cpacb(*this)
+      d_cpacb(*this),
+      d_epg(env.isTheoryProofProducing()
+                ? new EagerProofGenerator(
+                      env, nullptr, "datatypes::TheoryDatatypes::epg")
+                : nullptr)
 {
   d_true = nodeManager()->mkConst(true);
   d_zero = nodeManager()->mkConstInt(Rational(0));
@@ -432,6 +436,11 @@ TrustNode TheoryDatatypes::ppRewrite(TNode in, std::vector<SkolemLemma>& lems)
   Node texp = d_rewriter.expandDefinition(in);
   if (!texp.isNull())
   {
+    if (d_epg != nullptr && in.getKind() == Kind::NULLABLE_LIFT)
+    {
+      return d_epg->mkTrustNodeRewrite(
+          in, texp, ProofRewriteRule::DT_NULLABLE_LIFT_ELIM);
+    }
     return TrustNode::mkTrustRewrite(in, texp);
   }
   // nothing to do
@@ -1158,8 +1167,6 @@ bool TheoryDatatypes::collectModelValues(TheoryModel* m,
     ++eqccs_i;
   }
 
-  std::map<TypeNode, int> typ_enum_map;
-  std::vector<TypeEnumerator> typ_enum;
   size_t index = 0;
   bool shareSel = options().datatypes.dtSharedSelectors;
   while (index < nodes.size())
@@ -1391,7 +1398,7 @@ bool TheoryDatatypes::instantiate(EqcInfo* eqc, Node n)
   {
     Node lbl = getLabel(n);
     tt = lbl[0];
-    // Tuples do not use testers, see ProofRewriteRule::DT_INST.
+    // Tuples do not use testers, see ProofRule::DT_INST.
     exp = tt.getType().isTuple() ? d_true : lbl;
   }
   TypeNode ttn = tt.getType();
@@ -1823,8 +1830,9 @@ Node TheoryDatatypes::searchForCycle(TNode n,
 void TheoryDatatypes::checkSplit()
 {
   // get the relevant term set, currently all datatype equivalence classes
-  // in the equality engine
-  std::set<Node> termSetReps;
+  // in the equality engine, in the order of the equality engine (which is
+  // deterministic, unlike the order of node ids)
+  std::vector<Node> termSetReps;
   eq::EqClassesIterator eqcs_i = eq::EqClassesIterator(d_equalityEngine);
   while (!eqcs_i.isFinished())
   {
@@ -1832,7 +1840,7 @@ void TheoryDatatypes::checkSplit()
     ++eqcs_i;
     if (eqc.getType().isDatatype())
     {
-      termSetReps.insert(eqc);
+      termSetReps.push_back(eqc);
     }
   }
   std::map<TypeNode, Node> rec_singletons;
@@ -1908,11 +1916,19 @@ void TheoryDatatypes::checkSplit()
       {
         rec_singletons[tn] = n;
       }
-      // do splitting for quantified logics (incomplete anyways)
-      if (!isQuantifiedLogic)
+      if (dt.getNumRecursiveSingletonArgTypes(tn) == 0)
       {
-        continue;
+        // The datatype has exactly one value. We only split in quantified
+        // logics (incomplete anyways), and only if n has selectors, since
+        // otherwise splitting introduces new terms of this type indefinitely.
+        if (!isQuantifiedLogic || !eqc || !eqc->d_selectors)
+        {
+          continue;
+        }
       }
+      // Otherwise, in quantifier-free logics, we have asserted above that one
+      // of the uninterpreted sorts has more than one value, hence we split as
+      // usual.
     }
     Trace("datatypes-debug") << "Get possible cons..." << std::endl;
     // all other cases
@@ -1979,22 +1995,53 @@ void TheoryDatatypes::checkSplit()
     {
       Assert(consIndex != -1 || dt.isSygus());
       bool sentLemma = false;
-      if (options().datatypes.dtBinarySplit && consIndex != -1)
+      if (options().datatypes.dtBinarySplit)
       {
-        Node test = utils::mkTester(n, consIndex, dt);
-        Trace("dt-split") << "*************Split for possible constructor "
-                          << dt[consIndex] << " for " << n << endl;
-        test = rewrite(test);
-        NodeBuilder nb(nodeManager(), Kind::OR);
-        nb << test << test.notNode();
-        Node lemma = nb;
-        if (d_im.lemma(lemma, InferenceId::DATATYPES_BINARY_SPLIT))
+        // Get the first possible constructor that is not a nullary
+        // constructor C such that n is already disequal from C. Note that C
+        // is not ruled out by getPossibleCons in this case, since the tester
+        // for C rewrites to (= n C), whose negation is not recorded as a label
+        // for n.
+        int bsIndex = -1;
+        for (size_t j = 0, psize = pcons.size(); j < psize; j++)
         {
-          sentLemma = true;
-          d_im.preferPhase(test, true);
+          if (!pcons[j])
+          {
+            continue;
+          }
+          if (!dt.isSygus() && dt[j].getNumArgs() == 0)
+          {
+            Node c = utils::mkApplyCons(tn, dt, j, {});
+            if (d_equalityEngine->hasTerm(c)
+                && d_equalityEngine->areDisequal(n, c, false))
+            {
+              continue;
+            }
+          }
+          bsIndex = static_cast<int>(j);
+          break;
+        }
+        if (bsIndex != -1)
+        {
+          Node test = utils::mkTester(n, bsIndex, dt);
+          Trace("dt-split") << "*************Split for possible constructor "
+                            << dt[bsIndex] << " for " << n << endl;
+          test = rewrite(test);
+          NodeBuilder nb(nodeManager(), Kind::OR);
+          nb << test << test.notNode();
+          Node lemma = nb;
+          if (d_im.lemma(lemma, InferenceId::DATATYPES_BINARY_SPLIT))
+          {
+            sentLemma = true;
+            d_im.preferPhase(test, true);
+          }
         }
       }
-      else
+      // If we are not using binary splits, or if we did not send a binary
+      // split above, then split on all constructors. The latter can happen
+      // e.g. if all possible constructors are nullary constructors that n is
+      // disequal from, or if the binary split lemma was already sent.
+      if (!sentLemma)
       {
         Trace("dt-split") << "*************Split for constructors on " << n
                           << endl;

@@ -845,9 +845,18 @@ RewriteResponse ArithRewriter::rewriteDiv(TNode t, bool pre)
   Assert(t.getKind() == Kind::DIVISION_TOTAL || t.getKind() == Kind::DIVISION);
   Assert(t.getNumChildren() == 2);
 
+  NodeManager* nm = nodeManager();
+  if (t[1].getKind() == Kind::TO_REAL && t[1][0].isConst())
+  {
+    // (/ t (to_real c)) ---> (/ t c') where c' is the real constant for c.
+    // This is done as a separate step so that the remaining rewrites below
+    // apply to divisions by real constants only, which have proof support.
+    Node ret = nm->mkNode(
+        t.getKind(), t[0], nm->mkConstReal(t[1][0].getConst<Rational>()));
+    return RewriteResponse(REWRITE_AGAIN, ret);
+  }
   Node left = rewriter::removeToReal(t[0]);
   Node right = rewriter::removeToReal(t[1]);
-  NodeManager* nm = nodeManager();
   if (right.isConst())
   {
     const Rational& den = right.getConst<Rational>();
@@ -1035,6 +1044,11 @@ RewriteResponse ArithRewriter::rewriteIntsDivModTotal(TNode t, bool pre)
     Node ret = k == Kind::INTS_MODULUS_TOTAL ? Node(t[0]) : nm->mkConstInt(0);
     return returnRewrite(t, ret, Rewrite::DIV_MOD_BY_ZERO);
   }
+  else if (n.isConst() && n.getConst<Rational>().isZero())
+  {
+    // (div_total 0 x) ---> 0 or (mod_total 0 x) ---> 0, also if x is 0
+    return returnRewrite(t, nm->mkConstInt(0), Rewrite::DIV_MOD_ZERO_NUM);
+  }
   else if (dIsConstant && d.getConst<Rational>().isOne())
   {
     if (k == Kind::INTS_MODULUS_TOTAL)
@@ -1106,6 +1120,49 @@ RewriteResponse ArithRewriter::rewriteIntsDivModTotal(TNode t, bool pre)
         Node ret = nm->mkNode(k0, newChildren);
         ret = nm->mkNode(Kind::INTS_MODULUS_TOTAL, ret, t[1]);
         return returnRewrite(t, ret, Rewrite::MOD_CHILD_MOD);
+      }
+    }
+    if (dIsConstant && d.getConst<Rational>() == Rational(2))
+    {
+      // (mod_total (+ ... (* ... x x ...) ...) 2) --->
+      // (mod_total (+ ... (* ... x ...) ...) 2)
+      std::vector<Node> sum;
+      bool childChanged = false;
+      std::vector<Node> summands;
+      if (k0 == Kind::ADD)
+      {
+        summands.insert(summands.end(), t[0].begin(), t[0].end());
+      }
+      else
+      {
+        summands.push_back(t[0]);
+      }
+      for (const Node& tc : summands)
+      {
+        if (tc.getKind() != Kind::NONLINEAR_MULT)
+        {
+          sum.push_back(tc);
+          continue;
+        }
+        // the factors of a monomial are sorted, hence duplicates are adjacent
+        std::vector<Node> factors;
+        for (const Node& f : tc)
+        {
+          if (factors.empty() || factors.back() != f)
+          {
+            factors.push_back(f);
+          }
+        }
+        childChanged = childChanged || factors.size() < tc.getNumChildren();
+        sum.push_back(factors.size() == 1
+                          ? factors[0]
+                          : nm->mkNode(Kind::NONLINEAR_MULT, factors));
+      }
+      if (childChanged)
+      {
+        Node ret = sum.size() == 1 ? sum[0] : nm->mkNode(Kind::ADD, sum);
+        ret = nm->mkNode(Kind::INTS_MODULUS_TOTAL, ret, t[1]);
+        return returnRewrite(t, ret, Rewrite::MOD_TWO_SQUARE);
       }
     }
   }

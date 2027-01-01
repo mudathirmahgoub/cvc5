@@ -167,7 +167,6 @@ PfManager::PfManager(Env& env)
     // we only try to eliminate TRUST if not macro level
     d_pfpp->setEliminateRule(ProofRule::TRUST);
   }
-  d_false = nodeManager()->mkConst(false);
 
   d_pppg = std::make_unique<PreprocessProofGenerator>(
       d_env, userContext(), "smt::PreprocessProofGenerator");
@@ -242,7 +241,7 @@ std::shared_ptr<ProofNode> PfManager::connectProofToAssertions(
   // level into proofs that are used in a lower user context level.
   if (!options().base.incrementalSolving)
   {
-    d_pfpp->setAssertions(assertions, false);
+    d_pfpp->setAssertions(assertions);
   }
   d_pfpp->process(pfn, d_pppg.get());
 
@@ -472,7 +471,9 @@ void PfManager::getAssertions(Assertions& as, std::vector<Node>& assertions)
   const context::CDList<Node>& al = as.getAssertionList();
   for (const Node& a : al)
   {
-    assertions.push_back(a);
+    // use the quantified formula of the definition, if applicable
+    Node q = as.getDefinitionQuant(a);
+    assertions.push_back(q.isNull() ? a : q);
   }
 }
 
@@ -485,7 +486,7 @@ void PfManager::getDefinitionsAndAssertions(Assertions& as,
   {
     // Keep treating (mutually) recursive functions as declarations +
     // assertions.
-    if (d.getKind() == Kind::EQUAL)
+    if (d.getKind() == Kind::EQUAL && as.getDefinitionQuant(d).isNull())
     {
       definitions.push_back(d);
     }
@@ -496,7 +497,8 @@ void PfManager::getDefinitionsAndAssertions(Assertions& as,
     if (std::find(definitions.cbegin(), definitions.cend(), a)
         == definitions.cend())
     {
-      assertions.push_back(a);
+      Node q = as.getDefinitionQuant(a);
+      assertions.push_back(q.isNull() ? a : q);
     }
   }
 }

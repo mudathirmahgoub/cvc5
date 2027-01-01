@@ -57,9 +57,21 @@ void SolverEngineState::notifyDefinition()
   }
 }
 
-void SolverEngineState::notifyCheckSat()
+void SolverEngineState::notifyAssertion()
 {
-  // process the pending pops
+  // asserting a formula is treated the same as a definition
+  notifyDefinition();
+}
+
+void SolverEngineState::notifyResetAssertions()
+{
+  d_queryMade = false;
+  d_statusSolver = nullptr;
+  d_smtMode = SmtMode::ASSERT;
+}
+
+void SolverEngineState::checkMultipleQueries() const
+{
   if (d_queryMade && !options().base.incrementalSolving)
   {
     throw ModalException(
@@ -67,6 +79,11 @@ void SolverEngineState::notifyCheckSat()
         "incremental solving is enabled "
         "(try --incremental)");
   }
+}
+
+void SolverEngineState::notifyCheckSat()
+{
+  checkMultipleQueries();
 
   // Note we are in assert mode
   d_smtMode = SmtMode::ASSERT;
@@ -117,6 +134,15 @@ void SolverEngineState::notifyCheckSynthResult(const SynthResult& r)
     // failed, we revert to the assert state
     d_smtMode = SmtMode::ASSERT;
   }
+}
+
+void SolverEngineState::notifyGetQuantElim() { checkMultipleQueries(); }
+
+void SolverEngineState::notifyGetQuantElimResult()
+{
+  // Note that a query has been made. Without incremental solving, the query
+  // remains asserted, so no further query can be made.
+  d_queryMade = true;
 }
 
 void SolverEngineState::notifyGetAbduct(bool success)

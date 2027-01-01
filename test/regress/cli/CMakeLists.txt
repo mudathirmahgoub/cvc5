@@ -3330,6 +3330,7 @@ set(regress_1_tests
   regress1/bags/rewriter/aggr_join_merge_initial_key.smt2
   regress1/bags/rewriter/aggr_join_of_sets.smt2
   regress1/bags/rewriter/aggr_join_one_row.smt2
+  regress1/bags/rewriter/aggr_join_one_row_shared_subterms.smt2
   regress1/bags/rewriter/aggr_join_sum_of_case_groups.smt2
   regress1/bags/rewriter/aggr_join_sum_of_case_groups_unsat.smt2
   regress1/bags/rewriter/aggr_keyed_product_tested.smt2
@@ -3374,6 +3375,7 @@ set(regress_1_tests
   regress1/bags/rewriter/eq_empty_arg_learned.smt2
   regress1/bags/rewriter/filter_aggregate_enclosing_row.smt2
   regress1/bags/rewriter/filter_count_positive.smt2
+  regress1/bags/rewriter/filter_known_membership_unit_row.smt2
   regress1/bags/rewriter/filter_map_outer_row.smt2
   regress1/bags/rewriter/filter_sort_conjuncts.smt2
   regress1/bags/rewriter/fold_join_sum_of_case.smt2
@@ -3402,6 +3404,8 @@ set(regress_1_tests
   regress1/bags/rewriter/intersection_share_purified_row.smt2
   regress1/bags/rewriter/intersection_share_rounds.smt2
   regress1/bags/rewriter/intersection_share_semi_join.smt2
+  regress1/bags/rewriter/intersection_share_shared_condition.smt2
+  regress1/bags/rewriter/intersection_share_shared_subterms.smt2
   regress1/bags/rewriter/intersection_share_test_order.smt2
   regress1/bags/rewriter/intersection_share_through_map.smt2
   regress1/bags/rewriter/intersection_sort.smt2

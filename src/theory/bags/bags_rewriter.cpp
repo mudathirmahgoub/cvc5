@@ -3961,28 +3961,42 @@ bool BagsRewriter::hasMembership(const Node& c,
                                  const Node& v,
                                  const std::set<uint32_t>& columns) const
 {
-  switch (c.getKind())
+  // each subterm once (see hasConditionedRow)
+  std::unordered_set<TNode> visited;
+  std::vector<TNode> visit{c};
+  while (!visit.empty())
   {
-    case Kind::GEQ:
+    TNode cur = visit.back();
+    visit.pop_back();
+    if (!visited.insert(cur).second)
     {
-      std::set<uint32_t> probed;
-      return c[0].getKind() == Kind::BAG_COUNT
-             && (!readPositions(c[0][0], v, probed)
-                 || std::includes(probed.begin(),
-                                  probed.end(),
-                                  columns.begin(),
-                                  columns.end()));
+      continue;
     }
-    case Kind::NOT:
-    case Kind::AND:
-    case Kind::OR:
-    case Kind::EQUAL:
-    case Kind::ITE:
-      return std::any_of(c.begin(), c.end(), [&](const Node& d) {
-        return hasMembership(d, v, columns);
-      });
-    default: return false;
+    switch (cur.getKind())
+    {
+      case Kind::GEQ:
+      {
+        std::set<uint32_t> probed;
+        if (cur[0].getKind() == Kind::BAG_COUNT
+            && (!readPositions(cur[0][0], v, probed)
+                || std::includes(probed.begin(),
+                                 probed.end(),
+                                 columns.begin(),
+                                 columns.end())))
+        {
+          return true;
+        }
+        break;
+      }
+      case Kind::NOT:
+      case Kind::AND:
+      case Kind::OR:
+      case Kind::EQUAL:
+      case Kind::ITE: visit.insert(visit.end(), cur.begin(), cur.end()); break;
+      default: break;
+    }
   }
+  return false;
 }
 
 Node BagsRewriter::mergeTests(const Node& n) const
@@ -4048,21 +4062,45 @@ Node BagsRewriter::settledForm(const Node& A) const
 
 bool BagsRewriter::hasConditionedRow(const Node& A)
 {
-  switch (A.getKind())
+  // each subterm once: a term that shares its subterms has many more paths
+  // than subterms
+  std::unordered_set<TNode> visited;
+  std::vector<TNode> visit{A};
+  while (!visit.empty())
   {
-    case Kind::BAG_MAKE: return !A[1].isConst();
-    case Kind::BAG_FILTER:
-    case Kind::BAG_MAP: return hasConditionedRow(A[1]);
-    case Kind::BAG_SETOF:
-    case Kind::BAG_DIFFERENCE_SUBTRACT:
-    case Kind::BAG_DIFFERENCE_REMOVE: return hasConditionedRow(A[0]);
-    case Kind::BAG_INTER_MIN:
-    case Kind::BAG_UNION_DISJOINT:
-    case Kind::BAG_UNION_MAX:
-      return hasConditionedRow(A[0]) || hasConditionedRow(A[1]);
-    case Kind::ITE: return hasConditionedRow(A[1]) || hasConditionedRow(A[2]);
-    default: return false;
+    TNode cur = visit.back();
+    visit.pop_back();
+    if (!visited.insert(cur).second)
+    {
+      continue;
+    }
+    switch (cur.getKind())
+    {
+      case Kind::BAG_MAKE:
+        if (!cur[1].isConst())
+        {
+          return true;
+        }
+        break;
+      case Kind::BAG_FILTER:
+      case Kind::BAG_MAP: visit.push_back(cur[1]); break;
+      case Kind::BAG_SETOF:
+      case Kind::BAG_DIFFERENCE_SUBTRACT:
+      case Kind::BAG_DIFFERENCE_REMOVE: visit.push_back(cur[0]); break;
+      case Kind::BAG_INTER_MIN:
+      case Kind::BAG_UNION_DISJOINT:
+      case Kind::BAG_UNION_MAX:
+        visit.push_back(cur[0]);
+        visit.push_back(cur[1]);
+        break;
+      case Kind::ITE:
+        visit.push_back(cur[1]);
+        visit.push_back(cur[2]);
+        break;
+      default: break;
+    }
   }
+  return false;
 }
 
 Node BagsRewriter::addConditions(const Node& A, const Node& B) const
@@ -5954,14 +5992,30 @@ Node BagsRewriter::eagerAggregation(const Node& f,
 
 bool BagsRewriter::hasOneRow(const Node& B)
 {
-  switch (B.getKind())
+  // each subterm once (see hasConditionedRow)
+  std::unordered_set<TNode> visited;
+  std::vector<TNode> visit{B};
+  while (!visit.empty())
   {
-    case Kind::BAG_EMPTY:
-    case Kind::BAG_MAKE: return true;
-    case Kind::BAG_FILTER: return hasOneRow(B[1]);
-    case Kind::ITE: return hasOneRow(B[1]) && hasOneRow(B[2]);
-    default: return false;
+    TNode cur = visit.back();
+    visit.pop_back();
+    if (!visited.insert(cur).second)
+    {
+      continue;
+    }
+    switch (cur.getKind())
+    {
+      case Kind::BAG_EMPTY:
+      case Kind::BAG_MAKE: break;
+      case Kind::BAG_FILTER: visit.push_back(cur[1]); break;
+      case Kind::ITE:
+        visit.push_back(cur[1]);
+        visit.push_back(cur[2]);
+        break;
+      default: return false;
+    }
   }
+  return true;
 }
 
 BagsRewriteResponse BagsRewriter::rewriteAggregateOverJoin(const TNode& n) const
@@ -11863,14 +11917,14 @@ Node BagsRewriter::dropKnownMemberships(const Node& body,
     }
     TypeNode xt = X.getType().getBagElementType();
     size_t w = xt.getTupleLength();
-    std::vector<Node> cells;
+    // the constructor first, alone for a component without columns
+    std::vector<Node> cells{xt.getDType()[0].getConstructor()};
     for (size_t i = 0; i < w; i++)
     {
       cells.push_back(
           datatypes::TupleUtils::nthElementOfTuple(t, starts[c] + i));
     }
-    return datatypes::TupleUtils::constructTupleFromElements(
-        xt, cells, 0, w - 1);
+    return d_nm->mkNode(Kind::APPLY_CONSTRUCTOR, cells);
   };
   std::vector<bool> drop(conjuncts.size(), false);
   for (size_t k = 0; k < conjuncts.size(); k++)
